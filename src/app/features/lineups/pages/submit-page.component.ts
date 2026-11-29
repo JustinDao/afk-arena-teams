@@ -7,6 +7,7 @@ import { Router, RouterLink } from '@angular/router';
 import { HeroIconService } from '../../../core/hero-icons/hero-icon.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../core/hero-icons/hero-icon.component';
+import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
 import { AddHeroModalComponent } from '../components/add-hero-modal/add-hero-modal.component';
 import { AddPetModalComponent, DraftPetSelection } from '../components/add-pet-modal/add-pet-modal.component';
 import { CollectionBuildEditorComponent } from '../components/collection-build-editor/collection-build-editor.component';
@@ -26,6 +27,7 @@ import { LineupViewPreferencesService } from '../lineup-view-preferences.service
   imports: [
     AddHeroModalComponent,
     AddPetModalComponent,
+    AppSelectComponent,
     CdkTrapFocus,
     CollectionBuildEditorComponent,
     CollectionRecommendationEditorComponent,
@@ -53,6 +55,57 @@ export class SubmitPageComponent implements OnDestroy {
   readonly disabledHeroIds = computed(() =>
     this.store.heroes().filter((hero) => this.store.heroAlreadySelected(hero.id)).map(({ id }) => id),
   );
+  readonly placementTypeOptions: readonly AppSelectOption[] = [
+    { value: '', label: 'Select…' },
+    { value: 'rank', label: 'Rank (1–100)' },
+    { value: 'percent', label: 'Top percentage' },
+  ];
+
+  readonly starOptions: readonly AppSelectOption[] = [
+    { value: '', label: 'Select…' },
+    { value: '1', label: '1 star' },
+    { value: '2', label: '2 stars' },
+    { value: '3', label: '3 stars' },
+  ];
+
+  targetOptionsFor(modeSlug: string): readonly AppSelectOption[] {
+    return [
+      { value: '', label: 'Select…' },
+      ...this.modeFor(modeSlug).targets.map((target) => ({ value: target, label: target })),
+    ];
+  }
+
+  teamCountOptions(variable: { readonly min: number; readonly max: number }): readonly AppSelectOption[] {
+    return this.teamCounts(variable).map((count) => ({ value: String(count), label: String(count) }));
+  }
+
+  spHeroOptions(): readonly AppSelectOption[] {
+    return [
+      { value: '', label: 'Any / none specified' },
+      ...this.spCapableDraftHeroes().map((hero) => ({
+        value: String(hero.id),
+        label: displayHeroName(hero),
+      })),
+    ];
+  }
+
+  collectionOptionsForSlot(slotIndex: number): readonly AppSelectOption[] {
+    return this.collectionsForSlot(slotIndex).map((collection) => ({
+      value: collection.id,
+      label: `${collection.name} · ${collection.nodes.length} nodes`,
+    }));
+  }
+
+  setDraftSpHeroValue(value: string): void {
+    const parsed = value ? Number(value) : null;
+    this.store.updateDraftSpHero(parsed !== null && Number.isFinite(parsed) ? parsed : null);
+  }
+
+  setDraftTeamCountValue(value: string): void {
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed > 0) this.store.setDraftTeamCount(parsed);
+  }
+
   readonly editingSlot = signal<{ readonly index: number } | null>(null);
   readonly petModalOpen = signal(false);
 

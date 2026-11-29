@@ -187,7 +187,7 @@ main {
   font-size: 0.85rem;
 }
 
-select,
+select:not(.app-select-native),
 input:not([type='checkbox']),
 textarea {
   width: 100%;
@@ -199,11 +199,12 @@ textarea {
   font: inherit;
 }
 
-select {
+select:not(.app-select-native) {
   padding-right: 28px;
 }
 
-.check select {
+.check select:not(.app-select-native),
+.check app-select {
   width: auto;
 }
 

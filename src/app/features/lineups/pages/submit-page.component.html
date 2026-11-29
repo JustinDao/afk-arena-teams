@@ -31,12 +31,12 @@
       </label>
       }
       <label class="field">{{ modeFor(draft.mode).targetLabel }}
-        <select formControlName="target">
-          <option value="">Select…</option>
-          @for (target of modeFor(draft.mode).targets; track $index) {
-          <option [value]="target">{{ target }}</option>
-          }
-        </select>
+        <app-select
+          class="full-width"
+          formControlName="target"
+          [options]="targetOptionsFor(draft.mode)"
+          [ariaLabel]="modeFor(draft.mode).targetLabel"
+        />
       </label>
 
       @if (draft.forms.length > 1 || modeFor(draft.mode).variable) {
@@ -52,11 +52,12 @@
         @if (modeFor(draft.mode).variable; as variable) {
         <label class="check team-count">
           Number of teams
-          <select [value]="draft.forms.length" (change)="store.setDraftTeamCount(teamCountValue($event))">
-            @for (count of teamCounts(variable); track count) {
-            <option [value]="count" [selected]="count === draft.forms.length">{{ count }}</option>
-            }
-          </select>
+          <app-select
+            [options]="teamCountOptions(variable)"
+            [value]="draft.forms.length"
+            ariaLabel="Number of teams"
+            (valueChange)="setDraftTeamCountValue($event)"
+          />
         </label>
         }
       </div>
@@ -84,12 +85,13 @@
         </p>
       } @else if (spCapableDraftHeroes().length > 1) {
         <label class="field">SP skill hero <span class="muted">(optional)</span>
-          <select [value]="draft.forms[draft.cur].spHeroId ?? ''" (change)="setDraftSpHero($event)">
-            <option value="">Any / none specified</option>
-            @for (hero of spCapableDraftHeroes(); track hero.id) {
-              <option [value]="hero.id">{{ displayHeroName(hero) }}</option>
-            }
-          </select>
+          <app-select
+            class="full-width"
+            [options]="spHeroOptions()"
+            [value]="draft.forms[draft.cur].spHeroId ?? ''"
+            ariaLabel="SP skill hero"
+            (valueChange)="setDraftSpHeroValue($event)"
+          />
         </label>
       }
 
@@ -127,11 +129,12 @@
           }
         } @else if (draft.mode === 'treasure-scramble') {
         <label class="field">Placement type
-          <select formControlName="placementType">
-            <option value="">Select…</option>
-            <option value="rank">Rank (1–100)</option>
-            <option value="percent">Top percentage</option>
-          </select>
+          <app-select
+            class="full-width"
+            formControlName="placementType"
+            [options]="placementTypeOptions"
+            ariaLabel="Placement type"
+          />
         </label>
         <label class="field">{{ submissionForm.controls.placementType.value === 'rank' ? 'Rank' :
           submissionForm.controls.placementType.value === 'percent' ? 'Top percentage (%)' : 'Placement' }}
@@ -159,12 +162,12 @@
         </label>
         } @else if (draft.mode === 'dragonforge-trials') {
         <label class="field">Stars earned
-          <select formControlName="stars">
-            <option value="">Select…</option>
-            <option value="1">1 star</option>
-            <option value="2">2 stars</option>
-            <option value="3">3 stars</option>
-          </select>
+          <app-select
+            class="full-width"
+            formControlName="stars"
+            [options]="starOptions"
+            ariaLabel="Stars earned"
+          />
         </label>
         } @else if (draft.mode === 'heroes-of-esperia') {
         <p class="muted" style="margin: 0;">No result metric required for Heroes of Esperia; add tier or counter notes below.</p>
@@ -260,12 +263,13 @@
       @if (slot.collectionId) {
       <label class="field">
         <span>Choose a saved collection</span>
-        <select [value]="slot.collectionId"
-          (change)="store.updateCollectionAssignment(editing.index, inputValue($event))">
-          @for (collection of collectionsForSlot(editing.index); track collection.id) {
-          <option [value]="collection.id">{{ collection.name }} · {{ collection.nodes.length }} nodes</option>
-          }
-        </select>
+        <app-select
+          class="full-width"
+          [options]="collectionOptionsForSlot(editing.index)"
+          [value]="slot.collectionId"
+          ariaLabel="Choose a saved collection"
+          (valueChange)="store.updateCollectionAssignment(editing.index, $event)"
+        />
       </label>
       }
       @if (slot.collectionSnapshot; as snapshot) {

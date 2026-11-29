@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../core/hero-icons/hero-icon.component';
 import { HeroIconService } from '../../../core/hero-icons/hero-icon.service';
+import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
 import {
   ATTACK_COLLECTION_NODE_STATS,
   COLLECTION_CATALOG,
@@ -265,6 +266,7 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
   imports: [
     AddHeroModalComponent,
     AddPetModalComponent,
+    AppSelectComponent,
     CdkTrapFocus,
     CollectionBuildEditorComponent,
     CollectionRecommendationEditorComponent,
@@ -304,11 +306,13 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
           <div class="sample-picker">
             <label class="field sample-select-field">
               <span>Test with a sample guide image</span>
-              <select [value]="selectedSamplePath()" (change)="selectedSamplePath.set(inputValue($event))">
-                @for (sample of sampleOptions; track sample.id) {
-                  <option [value]="sample.path">{{ sample.label }}</option>
-                }
-              </select>
+              <app-select
+                class="full-width"
+                [options]="sampleSelectOptions"
+                [value]="selectedSamplePath()"
+                ariaLabel="Test with a sample guide image"
+                (valueChange)="selectedSamplePath.set($event)"
+              />
             </label>
             <button
               mat-flat-button
@@ -384,20 +388,24 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
                 <div class="mode-target-controls">
                   <label class="field target-field">
                     <span>{{ currentModeConfig().targetLabel }}</span>
-                    <select [value]="selectedTargetName()" (change)="onTargetSelect(inputValue($event))">
-                      @for (t of currentModeConfig().targets; track t) {
-                        <option [value]="t" [selected]="t === selectedTargetName()">{{ t }}</option>
-                      }
-                    </select>
+                    <app-select
+                      class="full-width"
+                      [options]="targetSelectOptions()"
+                      [value]="selectedTargetName()"
+                      [ariaLabel]="currentModeConfig().targetLabel"
+                      (valueChange)="onTargetSelect($event)"
+                    />
                   </label>
                   @if (currentModeConfig().variable; as variable) {
                     <label class="field teams-field">
                       <span>Teams ({{ variable.min }}–{{ variable.max }})</span>
-                      <select [value]="teamCount()" (change)="onTeamCountChange(numberValue($event))">
-                        @for (cnt of variableTeamCounts(variable); track cnt) {
-                          <option [value]="cnt" [selected]="cnt === teamCount()">{{ cnt }} teams</option>
-                        }
-                      </select>
+                      <app-select
+                        class="full-width"
+                        [options]="teamCountSelectOptions(variable)"
+                        [value]="teamCount()"
+                        ariaLabel="Number of teams"
+                        (valueChange)="onTeamCountChange(parseSelectNumber($event))"
+                      />
                     </label>
                   }
                 </div>
@@ -539,15 +547,12 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
                     <p class="muted">Select any decoded substitute team from the guide to replace this round’s 5 heroes and pet.</p>
                   </div>
                   <div class="sub-controls">
-                    <select
+                    <app-select
+                      [options]="substituteSelectOptions(form.substituteTeams)"
                       [value]="selectedSubstituteIndex()"
-                      (change)="selectedSubstituteIndex.set(numberValue($event))">
-                      @for (sub of form.substituteTeams; track sub.subIndex; let sIdx = $index) {
-                        <option [value]="sIdx">
-                          {{ substituteOptionLabel(sub) }}
-                        </option>
-                      }
-                    </select>
+                      ariaLabel="Substitute team"
+                      (valueChange)="selectedSubstituteIndex.set(parseSelectNumber($event))"
+                    />
                     <button
                       mat-stroked-button
                       type="button"
@@ -596,11 +601,13 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;">
                 <label class="field">
                   <span>Placement type</span>
-                  <select [value]="placementType()" (change)="onPlacementTypeChange(inputValue($event))">
-                    <option value="">Select…</option>
-                    <option value="rank">Rank (1–100)</option>
-                    <option value="percent">Top percentage</option>
-                  </select>
+                  <app-select
+                    class="full-width"
+                    [options]="placementTypeSelectOptions"
+                    [value]="placementType()"
+                    ariaLabel="Placement type"
+                    (valueChange)="onPlacementTypeChange($event)"
+                  />
                 </label>
                 <label class="field">
                   <span>{{ placementType() === 'rank' ? 'Rank' : placementType() === 'percent' ? 'Top percentage (%)' : 'Placement' }}</span>
@@ -1219,7 +1226,7 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
       min-width: 120px;
       margin: 0;
     }
-    .mode-target-controls .field select {
+    .mode-target-controls .field app-select {
       min-width: 0;
       width: 100%;
     }
@@ -1411,7 +1418,7 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
       flex-wrap: wrap;
       align-items: center;
     }
-    .sub-controls select {
+    .sub-controls app-select {
       flex: 1;
       min-width: 220px;
     }
@@ -1500,6 +1507,37 @@ export class SubmitFromImagePageComponent implements OnDestroy {
   private readonly uploadedImg = viewChild<ElementRef<HTMLImageElement>>('uploadedImg');
 
   readonly sampleOptions = SAMPLE_GUIDE_OPTIONS;
+  readonly sampleSelectOptions: readonly AppSelectOption[] = SAMPLE_GUIDE_OPTIONS.map((sample) => ({
+    value: sample.path,
+    label: sample.label,
+  }));
+  readonly placementTypeSelectOptions: readonly AppSelectOption[] = [
+    { value: '', label: 'Select…' },
+    { value: 'rank', label: 'Rank (1–100)' },
+    { value: 'percent', label: 'Top percentage' },
+  ];
+  readonly targetSelectOptions = computed((): readonly AppSelectOption[] =>
+    this.currentModeConfig().targets.map((t) => ({ value: t, label: t })),
+  );
+
+  teamCountSelectOptions(variable: { readonly min: number; readonly max: number }): readonly AppSelectOption[] {
+    return this.variableTeamCounts(variable).map((cnt) => ({
+      value: String(cnt),
+      label: `${cnt} teams`,
+    }));
+  }
+
+  substituteSelectOptions(subs: readonly EditableSubstituteTeam[]): readonly AppSelectOption[] {
+    return subs.map((sub, idx) => ({
+      value: String(idx),
+      label: this.substituteOptionLabel(sub),
+    }));
+  }
+
+  parseSelectNumber(value: string): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
   readonly selectedSamplePath = signal<string>(SAMPLE_GUIDE_OPTIONS[0].path);
   readonly imageUrl = signal<string | null>(null);
   readonly analyzing = signal(false);

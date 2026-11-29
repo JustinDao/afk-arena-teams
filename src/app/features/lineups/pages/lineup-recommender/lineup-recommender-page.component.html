@@ -23,19 +23,21 @@
               <div class="select-group">
                 <label class="check target-select">
                   Boss
-                  <select [value]="activeHfcBoss()" (change)="onHfcBossChange($event)">
-                    @for (boss of hfcBosses(); track boss) {
-                      <option [value]="boss">{{ boss }}</option>
-                    }
-                  </select>
+                  <app-select
+                    [options]="hfcBossOptions()"
+                    [value]="activeHfcBoss()"
+                    ariaLabel="Boss"
+                    (valueChange)="onHfcBossValue($event)"
+                  />
                 </label>
                 <label class="check target-select">
                   Buff
-                  <select [value]="activeHfcBuff()" (change)="onHfcBuffChange($event)">
-                    @for (buff of hfcBuffsForBoss(); track buff) {
-                      <option [value]="buff">{{ buff }}</option>
-                    }
-                  </select>
+                  <app-select
+                    [options]="hfcBuffOptions()"
+                    [value]="activeHfcBuff()"
+                    ariaLabel="Buff"
+                    (valueChange)="onHfcBuffValue($event)"
+                  />
                 </label>
               </div>
             </div>
@@ -43,11 +45,12 @@
             <div class="control-row" role="group" [attr.aria-label]="mode.targetLabel">
               <span class="control-label">{{ mode.targetLabel }}</span>
               <label class="check target-select">
-                <select [value]="activeTarget()" [attr.aria-label]="mode.targetLabel" (change)="onTargetSelectChange($event)">
-                  @for (target of availableTargets(); track target) {
-                    <option [value]="target">{{ target }}</option>
-                  }
-                </select>
+                <app-select
+                  [options]="availableTargetOptions()"
+                  [value]="activeTarget()"
+                  [ariaLabel]="mode.targetLabel"
+                  (valueChange)="onTargetSelectValue($event)"
+                />
               </label>
             </div>
           } @else {

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core'
 import { MatButtonModule } from '@angular/material/button'
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component'
+import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component'
 import { formatInvestment, normalizeInvestmentCode, parseInvestment, sanitizeInvestmentForAscension } from '../../investment'
 import { ASCENSION_RANK_LABELS, ASCENSION_RANKS, AscensionRank, displayHeroName, Hero, Investment } from '../../models'
 
@@ -9,7 +10,7 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
 @Component({
   selector: 'app-hero-investment-editor',
   standalone: true,
-  imports: [HeroIconComponent, MatButtonModule],
+  imports: [AppSelectComponent, HeroIconComponent, MatButtonModule],
   template: `
     <div class="investment-editor">
       <div class="hero-heading">
@@ -18,11 +19,14 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
       </div>
       <label class="rank-field">
         <span>Ascension</span>
-        <select [disabled]="disabled()" [attr.aria-label]="'Ascension for ' + displayName()" (change)="updateAscension($event)">
-          @for (rank of ascensionRanks; track rank) {
-            <option [value]="rank" [selected]="ascension() === rank">{{ ascensionLabels[rank] }}</option>
-          }
-        </select>
+        <app-select
+          class="full-width"
+          [options]="ascensionOptions"
+          [value]="ascension() ?? ''"
+          [disabled]="disabled()"
+          [ariaLabel]="'Ascension for ' + displayName()"
+          (valueChange)="setAscensionValue($event)"
+        />
         <span class="quick-set-label">Quick set ascension</span>
         <span class="quick-set">
           <button mat-button type="button" class="btn" [disabled]="disabled()" (click)="setAscension('mythic')">M</button>
@@ -76,7 +80,7 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
     .investment-editor { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); grid-template-areas: 'hero hero' 'rank investment'; gap: 10px 16px; padding-block: 12px; border-bottom: 1px solid var(--app-line); }
     .hero-heading { grid-area: hero; display: flex; min-width: 0; align-items: center; gap: 10px; }
     .rank-field { grid-area: rank; display: grid; align-content: start; gap: 8px; color: var(--app-muted); font-size: 0.8rem; }
-    .rank-field select { min-width: 0; width: 100%; }
+    .rank-field app-select { min-width: 0; width: 100%; }
     .quick-set-label { margin-top: 4px; }
     .investment-field { grid-area: investment; min-width: 0; }
     .investment-field h4 { margin: 0 0 8px; color: var(--app-muted); font-size: 0.8rem; font-weight: 600; }
@@ -106,7 +110,7 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
       .investment-editor { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'hero' 'rank' 'investment'; }
       .rank-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
       .rank-field > span:first-child { grid-column: 1; }
-      .rank-field select { grid-column: 2; }
+      .rank-field app-select { grid-column: 2; }
       .quick-set-label { grid-column: 1; }
       .quick-set { grid-column: 2; margin-top: 0; }
     }
@@ -116,6 +120,15 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
 export class HeroInvestmentEditorComponent {
   readonly ascensionRanks = ASCENSION_RANKS;
   readonly ascensionLabels = ASCENSION_RANK_LABELS;
+  readonly ascensionOptions: readonly AppSelectOption[] = ASCENSION_RANKS.map((rank) => ({
+    value: rank,
+    label: ASCENSION_RANK_LABELS[rank],
+  }));
+
+  setAscensionValue(value: string): void {
+    const rank = ASCENSION_RANKS.includes(value as AscensionRank) ? (value as AscensionRank) : null;
+    if (rank) this.setAscension(rank);
+  }
   readonly hero = input.required<Hero>();
   readonly displayName = computed(() => displayHeroName(this.hero()));
   readonly investment = input('');

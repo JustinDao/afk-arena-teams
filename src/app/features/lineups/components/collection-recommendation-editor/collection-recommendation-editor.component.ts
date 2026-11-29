@@ -11,12 +11,13 @@ import {
   CollectionNodeStat,
   CollectionRecommendationSpec,
 } from '../../models';
+import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component';
 import { CollectionPickerComponent } from '../collection-picker/collection-picker.component';
 
 @Component({
   selector: 'app-collection-recommendation-editor',
   standalone: true,
-  imports: [CollectionPickerComponent],
+  imports: [AppSelectComponent, CollectionPickerComponent],
   template: `
     <app-collection-picker
       [catalog]="catalog()"
@@ -25,11 +26,13 @@ import { CollectionPickerComponent } from '../collection-picker/collection-picke
     />
     <label class="field level-field">
       <span>Collection level</span>
-      <select [value]="effectiveLevel()" (change)="updateLevel(inputValue($event))">
-        <option [value]="1" [selected]="effectiveLevel() === 1">Level 1</option>
-        <option [value]="2" [selected]="effectiveLevel() === 2">Level 2</option>
-        <option [value]="3" [selected]="effectiveLevel() === 3">Level 3</option>
-      </select>
+      <app-select
+        class="full-width"
+        [options]="levelOptions"
+        [value]="effectiveLevel()"
+        ariaLabel="Collection level"
+        (valueChange)="updateLevel($event)"
+      />
     </label>
     <div class="recommended-stat-groups">
       <fieldset class="recommended-stats">
@@ -112,6 +115,11 @@ export class CollectionRecommendationEditorComponent {
   readonly recommendation = input.required<CollectionRecommendationSpec>();
   readonly selectedCatalogIdChange = output<number>();
   readonly recommendationChange = output<CollectionRecommendationSpec>();
+  readonly levelOptions: readonly AppSelectOption[] = [
+    { value: '1', label: 'Level 1' },
+    { value: '2', label: 'Level 2' },
+    { value: '3', label: 'Level 3' },
+  ];
   readonly attackStats = computed(() => ATTACK_COLLECTION_NODE_STATS.filter((stat) => this.nodeStats().includes(stat)));
   readonly defenseStats = computed(() => DEFENSE_COLLECTION_NODE_STATS.filter((stat) => this.nodeStats().includes(stat)));
   readonly selectedStats = computed(() => [

@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
 import { HeroIconService } from '../../../../core/hero-icons/hero-icon.service';
+import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component';
 import {
   collectionIconUrlForNodes,
   collectionIconUrlForSnapshot,
@@ -50,7 +51,7 @@ interface SavedExcludedMerc {
 @Component({
   selector: 'app-lineup-recommender-page',
   standalone: true,
-  imports: [HeroIconComponent, MatButtonModule, PetBadgeComponent, RouterLink],
+  imports: [AppSelectComponent, HeroIconComponent, MatButtonModule, PetBadgeComponent, RouterLink],
   templateUrl: './lineup-recommender-page.component.html',
   styleUrl: './lineup-recommender-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -256,13 +257,23 @@ export class LineupRecommenderPageComponent {
     this.selectedOptionIndex.set(0);
   }
 
-  onTargetSelectChange(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
+  readonly hfcBossOptions = computed((): readonly AppSelectOption[] =>
+    this.hfcBosses().map((boss) => ({ value: boss, label: boss })),
+  );
+
+  readonly hfcBuffOptions = computed((): readonly AppSelectOption[] =>
+    this.hfcBuffsForBoss().map((buff) => ({ value: buff, label: buff })),
+  );
+
+  readonly availableTargetOptions = computed((): readonly AppSelectOption[] =>
+    this.availableTargets().map((target) => ({ value: target, label: target })),
+  );
+
+  onTargetSelectValue(value: string): void {
     this.selectTarget(value);
   }
 
-  onHfcBossChange(event: Event): void {
-    const boss = (event.target as HTMLSelectElement).value;
+  onHfcBossValue(boss: string): void {
     const mode = this.activeMode();
     if (!mode) return;
     const currentBuff = this.activeHfcBuff();
@@ -277,8 +288,7 @@ export class LineupRecommenderPageComponent {
     if (best) this.selectTarget(best);
   }
 
-  onHfcBuffChange(event: Event): void {
-    const buff = (event.target as HTMLSelectElement).value;
+  onHfcBuffValue(buff: string): void {
     const boss = this.activeHfcBoss();
     const next = `${boss} — ${buff}`;
     if (this.availableTargets().includes(next)) {

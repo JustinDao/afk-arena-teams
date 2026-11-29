@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
+import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
 import { LineupCardComponent } from '../components/lineup-card/lineup-card.component';
 import { LineupsStore } from '../lineups.store';
 import { countLabel } from '../plural';
@@ -10,7 +11,7 @@ import { countLabel } from '../plural';
 @Component({
   selector: 'app-lineups-page',
   standalone: true,
-  imports: [LineupCardComponent, MatButtonModule, RouterLink],
+  imports: [AppSelectComponent, LineupCardComponent, MatButtonModule, RouterLink],
   templateUrl: './lineups-page.component.html',
   styleUrl: './lineups-page.component.scss',
   encapsulation: ViewEncapsulation.None,
@@ -66,15 +67,37 @@ export class LineupsPageComponent {
     return [...buffs].sort((a, b) => a.localeCompare(b));
   });
 
-  setTarget(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) this.store.setTarget(select.value || null);
+  readonly sortOptions: readonly AppSelectOption[] = [
+    { value: 'votes', label: 'Most upvoted' },
+    { value: 'fewest', label: 'Fewest missing' },
+    { value: 'new', label: 'Newest' },
+  ];
+
+  readonly hfcBossOptions = computed((): readonly AppSelectOption[] => [
+    { value: '', label: 'All bosses' },
+    ...this.hfcBosses().map((boss) => ({ value: boss, label: boss })),
+  ]);
+
+  readonly hfcBuffOptions = computed((): readonly AppSelectOption[] => [
+    { value: '', label: 'All buffs' },
+    ...this.hfcBuffs().map((buff) => ({ value: buff, label: buff })),
+  ]);
+
+  readonly ncTargetOptions = computed((): readonly AppSelectOption[] => [
+    { value: '', label: this.store.activeMode().targetAll },
+    ...this.store.activeMode().targets.map((target) => ({ value: target, label: target })),
+  ]);
+
+  setSortValue(value: string): void {
+    this.store.setSort(value === 'fewest' || value === 'new' ? value : 'votes');
   }
 
-  setTargetBoss(event: Event): void {
-    const select = event.target;
-    if (!(select instanceof HTMLSelectElement)) return;
-    const boss = select.value || null;
+  setTargetValue(value: string): void {
+    this.store.setTarget(value || null);
+  }
+
+  setTargetBossValue(value: string): void {
+    const boss = value || null;
     this.store.setTargetBoss(boss);
     const currentBuff = this.store.targetBuff();
     if (currentBuff && !this.hfcBuffs().includes(currentBuff)) {
@@ -82,9 +105,8 @@ export class LineupsPageComponent {
     }
   }
 
-  setTargetBuff(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) this.store.setTargetBuff(select.value || null);
+  setTargetBuffValue(value: string): void {
+    this.store.setTargetBuff(value || null);
   }
 
   hasActiveFilters(): boolean {

@@ -6,13 +6,14 @@ import {
   collectionNodeLabel,
   DEFENSE_COLLECTION_NODE_STATS,
 } from '../../collection-catalog'
+import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component'
 import { CollectionPickerComponent } from '../collection-picker/collection-picker.component'
 import { CollectionCatalogItem, CollectionNode, CollectionNodeStat } from '../../models'
 
 @Component({
   selector: 'app-collection-build-editor',
   standalone: true,
-  imports: [CollectionPickerComponent],
+  imports: [AppSelectComponent, CollectionPickerComponent],
   template: `
     @if (showPicker()) {
       <app-collection-picker [catalog]="catalog()" [selectedId]="selectedCatalogId()" (selectedIdChange)="selectedCatalogIdChange.emit($event)" />
@@ -30,12 +31,13 @@ import { CollectionCatalogItem, CollectionNode, CollectionNodeStat } from '../..
               }
               <label class="field">
                 <span class="visually-hidden">{{ collectionSlotLabel(slotIndex) }} stat</span>
-                <select [value]="nodeAt(slotIndex)?.stat ?? ''" (change)="updateStat(slotIndex, inputValue($event))">
-                  <option value="" [selected]="!nodeAt(slotIndex)?.stat">No node</option>
-                  @for (stat of statsForSlot(slotIndex); track stat) {
-                    <option [value]="stat" [selected]="nodeAt(slotIndex)?.stat === stat">{{ collectionNodeLabel(stat) }}</option>
-                  }
-                </select>
+                <app-select
+                  class="full-width"
+                  [options]="statOptionsForSlot(slotIndex)"
+                  [value]="nodeAt(slotIndex)?.stat ?? ''"
+                  [ariaLabel]="collectionSlotLabel(slotIndex) + ' stat'"
+                  (valueChange)="updateStat(slotIndex, $event)"
+                />
               </label>
               @if (nodeAt(slotIndex); as node) {
                 @if (node.stat === 'skill_level') {
@@ -43,11 +45,13 @@ import { CollectionCatalogItem, CollectionNode, CollectionNodeStat } from '../..
                 } @else {
                   <label class="field">
                     <span class="visually-hidden">{{ collectionSlotLabel(slotIndex) }} tier</span>
-                    <select [value]="node.tier" (change)="updateTier(slotIndex, inputValue($event))">
-                      <option value="elite" [selected]="node.tier === 'elite'">Elite</option>
-                      <option value="legendary" [selected]="node.tier === 'legendary'">Legendary</option>
-                      <option value="mythic" [selected]="node.tier === 'mythic'">Mythic</option>
-                    </select>
+                    <app-select
+                      class="full-width"
+                      [options]="tierOptions"
+                      [value]="node.tier"
+                      [ariaLabel]="collectionSlotLabel(slotIndex) + ' tier'"
+                      (valueChange)="updateTier(slotIndex, $event)"
+                    />
                   </label>
                 }
               }
@@ -63,9 +67,6 @@ import { CollectionCatalogItem, CollectionNode, CollectionNodeStat } from '../..
     legend { padding-inline: 4px; font-weight: 600; }
     .collection-node-form { display: grid; width: min(100%, 360px); grid-template-columns: 32px minmax(0, 1fr); align-items: center; column-gap: 14px; margin: 8px auto; }
     .collection-node-form.has-tier { width: min(100%, 440px); grid-template-columns: 32px minmax(0, 1fr) minmax(96px, 0.55fr); }
-    .collection-node-form .field { position: relative; }
-    .collection-node-form .field::after { content: ''; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; border-right: 1.5px solid var(--app-ink); border-bottom: 1.5px solid var(--app-ink); transform: translateY(-65%) rotate(45deg); pointer-events: none; opacity: 0.85; }
-    .collection-node-form select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
     .collection-node-icon, .collection-node-icon-placeholder { width: 36px; height: 36px; object-fit: contain; }
     .collection-node-icon-placeholder { display: grid; place-items: center; border-radius: var(--app-radius-sm); background: var(--app-panel-variant); color: var(--app-muted); }
     .collection-node-tier-fixed { color: var(--app-muted); font-size: 0.9rem; font-weight: 600; text-align: center; }
@@ -109,6 +110,22 @@ export class CollectionBuildEditorComponent {
       return [currentNode.stat, ...allowed];
     }
     return allowed;
+  }
+
+  readonly tierOptions: readonly AppSelectOption[] = [
+    { value: 'elite', label: 'Elite' },
+    { value: 'legendary', label: 'Legendary' },
+    { value: 'mythic', label: 'Mythic' },
+  ];
+
+  statOptionsForSlot(slotIndex: number): readonly AppSelectOption[] {
+    return [
+      { value: '', label: 'No node' },
+      ...this.statsForSlot(slotIndex).map((stat) => ({
+        value: stat,
+        label: collectionNodeLabel(stat),
+      })),
+    ];
   }
 
   collectionNodeLabel(stat: CollectionNodeStat): string {
