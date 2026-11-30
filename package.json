@@ -6,12 +6,12 @@
     "start": "node scripts/dev-start.mjs",
     "start:preview": "node scripts/dev-start.mjs --configuration=preview",
     "start:ui": "ng serve",
-    "start:api": "$HOME/.cache/afk-icon-detector-benchmark/.venv/bin/python api/recognize-lineup.py --serve --port 8174",
+    "start:api": "$HOME/.cache/afk-icon-detector-benchmark/.venv/bin/python tools/recognize-lineup.py --serve --port 8174",
     "setup:api": "node scripts/setup-api.mjs",
     "build": "ng build",
+    "build:vercel": "node scripts/generate-env.mjs && ng build",
     "test": "ng test",
-    "test:ci": "ng test --watch=false --browsers=ChromeHeadless",
-    "refresh:recommendations": "node --env-file-if-exists=.env.local scripts/refresh-recommendations.mjs"
+    "test:ci": "ng test --watch=false --browsers=ChromeHeadless"
   },
   "dependencies": {
     "@angular/animations": "^19.2.0",

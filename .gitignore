@@ -4,6 +4,7 @@
 /.angular
 /out-tsc
 /src/environments/environment.ts
+/.vercel
 
 # Python bytecode
 __pycache__/
@@ -21,3 +22,5 @@ tools/lineup-review/data.json
 
 # Generated detector CLI default output
 tools/image-recognition/lineup-9-detection-matches.json
+.vercel
+.env*

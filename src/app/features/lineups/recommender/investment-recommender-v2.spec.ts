@@ -1,4 +1,5 @@
-import { Hero, HeroPick, MODES, RosterEntry, Submission } from '../models';
+import { COLLECTION_CATALOG } from '../collection-catalog';
+import { CollectionInventoryItem, Hero, HeroPick, MODES, RosterEntry, Submission } from '../models';
 import {
   computeInvestmentCostFactor,
   computeInvestmentRecommendationsV2,
@@ -133,5 +134,84 @@ describe('investment-recommender-v2 cost model', () => {
     expect(recommendSi40Strategy(4, 5).strategy).toBe('split-405-300');
     expect(recommendSi40Strategy(2, 5).strategy).toBe('balanced');
     expect(recommendSi40Strategy(0, 5).strategy).toBe('red-focus');
+  });
+
+  it('treats 1 owned matching collection as covering up to 8 concurrent heroes in a run', () => {
+    const bladeCatalog = COLLECTION_CATALOG.find((c) => c.class === 'Ranger')!;
+    const bladeTarget = {
+      catalogId: bladeCatalog.id,
+      name: bladeCatalog.name,
+      class: bladeCatalog.class,
+      nodes: [],
+      recommendation: { level: 1, attackStats: ['cda' as const], defenseStats: [] },
+    };
+
+    const ownedBlade: CollectionInventoryItem = {
+      id: 'owned-blade',
+      catalogId: bladeCatalog.id,
+      name: `${bladeCatalog.name} CDA`,
+      class: bladeCatalog.class,
+      nodes: [
+        { slotIndex: 0, stat: 'cda', tier: 'mythic' },
+        { slotIndex: 1, stat: 'cda', tier: 'mythic' },
+        { slotIndex: 2, stat: 'cda', tier: 'mythic' },
+      ],
+    };
+
+    const heroes: Hero[] = Array.from({ length: 3 }, (_, i) => makeHero(i + 1, `Ranger ${i + 1}`));
+    const submissions: Submission[] = [
+      {
+        id: 200,
+        mode: 'nightmare-corridor',
+        target: 'Boss Cycle',
+        by: 'tester',
+        notes: '',
+        heroLevel: null,
+        days: 1,
+        up: 20,
+        result: {},
+        forms: [
+          {
+            key: 'B1',
+            label: 'B1',
+            beast: '',
+            petId: null,
+            petLevel: null,
+            timeSeconds: null,
+            heroes: heroes.map((h, idx) => ({
+              ...makePick(h.id, idx, 30, 9, 60),
+              collection: bladeTarget,
+            })),
+          },
+        ],
+      },
+    ];
+
+    const withoutOwned = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster: {},
+      petRoster: {},
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+      pets: [],
+    });
+    expect(withoutOwned.collections.some((c) => c.catalogId === bladeCatalog.id)).toBeTrue();
+
+    const withOneOwned = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster: {},
+      petRoster: {},
+      collections: [ownedBlade],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+      pets: [],
+    });
+    // 1 owned copy covers up to 8 heroes in a run, so 3 concurrent slots must not trigger a craft rec.
+    expect(withOneOwned.collections.some((c) => c.catalogId === bladeCatalog.id)).toBeFalse();
   });
 });

@@ -95,25 +95,10 @@ The `search_submissions` RPC can rank public lineups by missing heroes, under-in
 
 ## Recommendations
 
-- The signed-in **Recommendations** page (header button) has three tabs with their own URLs, like the roster: `/recommendations/heroes`, `/recommendations/collections` and `/recommendations/pets`. The mode selection and nightly-refresh note are shared across tabs.
-
-### Heroes
-
-- The Heroes tab shows an **Overall priority** list (top 10 heroes across all categories by score) followed by the best next step in each of five hero categories: 4F (Lightbearer, Mauler, Wilder, Graveborn), Cele / Hypo, Awakened, Dragolite (non-legendary Draconis) and Dragon Highborn (legendary Draconis). The top pick in each list is highlighted, followed by up to nine runners-up inside a scrollable panel. A pick is either a hero to **build** (not owned) or one to **invest** in (owned, but below the investment top lineups use), and both are scored on the same measure, so an upgrade wins when it helps more than a new hero. The user's chosen modes are saved on their profile.
-- Categories live in `heroes.rec_category` (derived from faction, rarity and the awakened flag; the derivation only fills empty values). The Highborn / Dragolite split is a guess based on rarity, so correct it with e.g. `update heroes set rec_category = 'dragon-highborn' where slug in ('...');`. Heroes with no category (for example Dimensional) are not recommended.
-- Lineups are weighted by upvotes (log-scaled, 65%) and results (35%: damage vs the best, TS placement, NC total kill time vs the fastest) within their mode and target. Matching is per team (formation), so large Cursed Realm, Nightmare Corridor, and Treasure Scramble lineups still produce recommendations; a lineup's weight is shared across its teams (1/√teams). A team missing one hero counts fully; each extra missing or under-invested hero multiplies its contribution by 0.4 (gaps capped at 8), so every category with unbuilt heroes in the top lineups gets a pick. Mercenary slots are ignored. Users with no roster see the most-used heroes instead.
-- The ranking works from the `recommendation_pool` materialized view (top 100 lineups per mode and target), refreshed nightly by `pg_cron` at 10:00 UTC (`refresh_recommendation_pool()`); the page tells users this. If `pg_cron` cannot be enabled, run `select public.refresh_recommendation_pool();` on your own schedule. Weights and thresholds live in the `recommendation_settings` table and apply at the next refresh (the decay and gap cap apply immediately).
-- To refresh on demand (for example right after seeding), put `SUPABASE_SECRET_KEY=...` in a git-ignored `.env.local` (Supabase dashboard > Project Settings > API Keys > Secret keys) and run `npm run refresh:recommendations`. Never use a secret key in the Angular app.
-- Seed lineups count like any others until they are removed.
-
-### Collections
-
-- The Collections tab recommends **collections**, with an **Overall priority** list (top 10 across all classes by score) followed by a breakdown grouped by class (Warrior, Tank, Ranger, Mage, Support; top 10 per class). Only **Level** nodes and **Mythic** stat nodes count: a lineup's collection is a catalog collection plus a Level-node count and a set of Mythic stats, and the user's collection satisfies it when it is the same collection with at least that many Level nodes and those Mythic stats. A pick is a collection to **build** (none of that collection owned) or **upgrade**. Unmet collections count as extra gaps on the same team and use the same weights and decay as heroes (`recommend_collections`, `recommendation_collection_pool`, refreshed together with the hero pool). Collections only exist in modes that enable them (Twisted Realm, Nightmare Corridor), and seed lineups have no collections, so picks appear once submitted lineups include them.
-
-### Pets
-
-- The Pets tab recommends the next pet to **get** or **level up**, grouped by standard and awakened pets (top 10 each). Only lineup requirements above pet level 18 count; the pick targets the level that unlocks the most weight. Pets use the same weights and decay as heroes, and unmet pet requirements count with the team's missing heroes (`recommend_pets`, `recommendation_pet_pool`, refreshed with the other pools). Seed lineups use level 18 pets, so picks appear once submitted lineups use pets above 18.
-- Run `20261012044400_pet_levels_and_recommendations.sql` (raises the pet level cap and adds the pet pool), then `npm run refresh:recommendations`.
+- The **Recommendations** page (`/recommendations`) has two tabs computed live in the browser directly from the active lineups and your roster (no materialized-view refresh script needed):
+  - `/recommendations/investments` — Consensus hero, collection, and pet build/upgrade priorities across modes.
+  - `/recommendations/lineups` — Best team lineup recommendations matched to your owned roster (with mercenary exclusions).
+- Legacy URLs (`/recommendations/heroes`, `/recommendations/collections`, `/recommendations/pets`, `/recommender-v2`, `/lineup-recommender`) redirect to the corresponding v2 tab.
 
 ## Hero icons and attribution
 

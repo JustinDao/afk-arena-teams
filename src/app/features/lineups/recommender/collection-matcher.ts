@@ -251,13 +251,21 @@ function maxWeightBipartiteMatch(weights: readonly (readonly number[])[]): numbe
 }
 
 /**
- * Assigns owned collections from the user's inventory to hero slots across a full lineup
- * with no duplicate inventory items across teams, maximizing overall match quality.
+ * Each owned Ghoulish Gallery collection can be equipped on up to 8 heroes simultaneously
+ * (starts at 2 slots and unlocks up to 8 as legendary totems are invested).
+ */
+export const COLLECTION_EQUIP_CAPACITY = 8;
+
+/**
+ * Assigns owned collections from the user's inventory to hero slots across a full lineup,
+ * allowing each owned collection to be equipped on up to `maxUsesPerItem` heroes simultaneously
+ * while maximizing overall match quality.
  */
 export function assignCollectionsToLineup(
   requests: readonly CollectionAssignmentRequest[],
   inventory: readonly CollectionInventoryItem[],
   catalog: readonly CollectionCatalogItem[],
+  maxUsesPerItem = COLLECTION_EQUIP_CAPACITY,
 ): ReadonlyMap<string, CollectionAssignmentResult> {
   const results = new Map<string, CollectionAssignmentResult>();
   const activeRequests: CollectionAssignmentRequest[] = [];
@@ -302,14 +310,58 @@ export function assignCollectionsToLineup(
   const matches: (CandidateMatch | null)[][] = activeRequests.map((req) =>
     inventory.map((item) => evaluateCollectionMatch(item, req, catalog)),
   );
-  const weights: number[][] = matches.map((row) =>
-    row.map((cell) => (cell ? cell.score : 0)),
-  );
 
-  const assignment = maxWeightBipartiteMatch(weights);
+  const cap = Math.max(1, maxUsesPerItem);
+
+  // Fast path: if every slot's individually best collection stays within `cap`, it is globally optimal.
+  const bestColPerRow = new Array<number>(activeRequests.length).fill(-1);
+  const usageCounts = new Array<number>(inventory.length).fill(0);
+  let exceedsCap = false;
+
+  for (let r = 0; r < activeRequests.length; r++) {
+    let bestCol = -1;
+    let bestScore = 0;
+    for (let c = 0; c < inventory.length; c++) {
+      const score = matches[r][c]?.score ?? 0;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCol = c;
+      }
+    }
+    bestColPerRow[r] = bestCol;
+    if (bestCol >= 0) {
+      usageCounts[bestCol] += 1;
+      if (usageCounts[bestCol] > cap) exceedsCap = true;
+    }
+  }
+
+  let assignedColPerRow: number[];
+  if (!exceedsCap) {
+    assignedColPerRow = bestColPerRow;
+  } else {
+    // Expand each usable inventory item into up to `min(cap, positiveMatchCount)` columns for exact matching.
+    const expandedToInventory: number[] = [];
+    for (let c = 0; c < inventory.length; c++) {
+      let positiveCount = 0;
+      for (let r = 0; r < activeRequests.length; r++) {
+        if ((matches[r][c]?.score ?? 0) > 0) positiveCount += 1;
+      }
+      const copies = Math.min(cap, positiveCount);
+      for (let k = 0; k < copies; k++) {
+        expandedToInventory.push(c);
+      }
+    }
+    const expandedWeights: number[][] = activeRequests.map((_, r) =>
+      expandedToInventory.map((c) => matches[r][c]?.score ?? 0),
+    );
+    const expandedAssignment = maxWeightBipartiteMatch(expandedWeights);
+    assignedColPerRow = expandedAssignment.map((expCol) =>
+      expCol >= 0 ? expandedToInventory[expCol] : -1,
+    );
+  }
 
   activeRequests.forEach((req, rowIndex) => {
-    const colIndex = assignment[rowIndex];
+    const colIndex = assignedColPerRow[rowIndex];
     const match = colIndex >= 0 ? matches[rowIndex][colIndex] : null;
     if (match && colIndex >= 0) {
       results.set(req.slotKey, {

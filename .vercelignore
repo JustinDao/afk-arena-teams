@@ -1,0 +1,10 @@
+/.angular
+/.env.local
+/.git
+/.vscode
+/coverage
+/dist
+/node_modules
+/supabase
+/tools
+/*.sql

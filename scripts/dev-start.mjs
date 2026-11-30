@@ -21,7 +21,7 @@ let apiProc = null;
 const hasCv2 = spawnSync(pythonBin, ['-c', 'import cv2'], { stdio: 'ignore' }).status === 0;
 
 if (hasCv2) {
-  apiProc = spawn(pythonBin, ['api/recognize-lineup.py', '--serve', '--port', '8174'], {
+  apiProc = spawn(pythonBin, ['tools/recognize-lineup.py', '--serve', '--port', '8174'], {
     stdio: 'inherit',
   });
 

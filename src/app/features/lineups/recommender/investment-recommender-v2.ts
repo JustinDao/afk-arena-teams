@@ -14,6 +14,7 @@ import {
   Submission,
 } from '../models';
 import {
+  COLLECTION_EQUIP_CAPACITY,
   collectionLevelFromNodes,
   desiredStatsFromSnapshot,
   resolveCatalogItem,
@@ -1008,7 +1009,7 @@ export function computeInvestmentRecommendationsV2(
 
       const key = makeBuildKey(cid, reqLvl, desired);
       const evalOwned = evaluateOwnedCollectionBuild(cid, reqLvl, desired);
-      const copiesNeeded = maxCopiesPerRun.get(key) ?? 1;
+      const copiesNeeded = Math.ceil((maxCopiesPerRun.get(key) ?? 1) / COLLECTION_EQUIP_CAPACITY);
       if (evalOwned.fullMatchingCount >= copiesNeeded) continue;
 
       let acc = colAccMap.get(key);
@@ -1067,7 +1068,7 @@ export function computeInvestmentRecommendationsV2(
         impactTeams: topImpactTeams(acc.impacts, 5),
       };
     })
-    .filter((c) => c.ownedMatchingCount < c.maxCopiesInRun)
+    .filter((c) => c.ownedMatchingCount * COLLECTION_EQUIP_CAPACITY < c.maxCopiesInRun)
     .sort((a, b) => b.score - a.score)
     .slice(0, 40);
 
