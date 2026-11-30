@@ -557,11 +557,13 @@ def assemble_row_5_col_team(img, norm_boxes, round_num=1):
 def assemble_staggered_teams(img, norm_boxes):
     H, W = img.shape[:2]
     scale = W / 1080.0
+    min_y = round(220 * scale) if (W >= 900 and H >= 1400) else 0
     cand = [
         b
         for b, _ in norm_boxes
         if round(45 * scale) <= b[2] <= round(98 * scale)
         and int(W * 0.24) <= b[0] <= int(W * 0.52)
+        and b[1] >= min_y
     ]
     cand.sort(key=lambda b: b[1])
     rounds_raw = []
@@ -607,8 +609,12 @@ def assemble_staggered_teams(img, norm_boxes):
                 dy = round(dy / 2.0)
         else:
             dy = round(med_w * 1.65)
+        # Clamp dy to realistic staggered-formation row spacing so a badge-shifted box
+        # doesn't push lower hero slots off their portraits.
+        dy = max(round(med_w * 1.50), min(round(med_w * 1.75), dy))
 
         y_0 = left_col[0][1]
+        has_front_top_for_y0 = any(abs(b[1] - (y_0 + 0.5 * dy)) <= 0.30 * dy for b in right_col)
         if (
             len(left_col) == 1
             and len(right_col) >= 2
@@ -620,8 +626,9 @@ def assemble_staggered_teams(img, norm_boxes):
             len(left_col) == 2
             and (left_col[1][1] - left_col[0][1]) < 1.5 * dy
             and right_col[-1][1] < left_col[-1][1]
+            and not has_front_top_for_y0
             and y_0 > dy
-        ) or (left_col[0][1] > right_col[0][1] + 0.75 * dy and y_0 > dy):
+        ) or (len(left_col) < 3 and left_col[0][1] > right_col[0][1] + 0.75 * dy and y_0 > dy):
             y_0 = y_0 - dy
 
         pet_y = (
@@ -1102,6 +1109,68 @@ def _extract_theafkguys_variants(img, solved_teams, matcher, type_tensors, hero_
 
 def assemble_theafkguys_check_end():
     pass
+
+
+def assemble_groody_3100_grid(img):
+    """3-column x 6-row Groody CR guide (3100x4500: Low/Dolphin/Kraken profiles)."""
+    H, W = img.shape[:2]
+    sx = W / 3100.0
+    sy = H / 4500.0
+    hw = round(125 * sx)
+    cw = round(111 * sx)
+    pw = round(84 * sx)
+    c_off_x = round(7 * sx)
+    c_off_y = round(155 * sy)
+    col_sets = [
+        (0, "Set 1 — Low Account", [78, 270, 462, 654, 846]),
+        (1, "Set 2 — Dolphin Account", [1108, 1300, 1492, 1684, 1876]),
+        (2, "Set 3 — Kraken Account", [2138, 2330, 2522, 2714, 2906]),
+    ]
+    base_row_ys = (885, 1471, 2068, 2648, 3233, 3805)
+    pad_in = max(4, round(10 * sy))
+    above_hi = max(2, round(4 * sy))
+    above_lo = max(10, round(30 * sy))
+    search_r = round(35 * sy)
+
+    teams = []
+    for set_idx, set_label, raw_hxs in col_sets:
+        hxs = [round(x * sx) for x in raw_hxs]
+        # Refine row_ys per column so slight vertical shifts between Low/Dolphin/Kraken columns align cleanly
+        strip = np.concatenate(
+            [img[:, round((x + 8) * sx) : round((x + 117) * sx)] for x in raw_hxs[:4]],
+            axis=1,
+        )
+        row_std = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY).astype(np.float32).std(axis=1)
+        row_ys = []
+        for base_y in base_row_ys:
+            est = round(base_y * sy)
+            win_start = max(0, est - search_r)
+            win_end = min(H - hw - 1, est + search_r)
+            best_y, best_s = est, -1e9
+            for y in range(win_start, win_end):
+                inside = row_std[y + pad_in : y + hw - pad_in].mean()
+                above = row_std[max(0, y - above_lo) : max(1, y - above_hi)].mean()
+                s = float(inside - 1.5 * above)
+                if s > best_s:
+                    best_s, best_y = s, y
+            row_ys.append(best_y)
+
+        for r_idx, hy in enumerate(row_ys):
+            hero_boxes = [[hx, hy, hw, hw] for hx in hxs]
+            coll_boxes = [[hx + c_off_x, hy + c_off_y, cw, cw] for hx in hxs]
+            pbox = [min(W - pw - 1, hxs[4] + round(80 * sx)), max(0, hy - round(64 * sy)), pw, pw]
+            teams.append(
+                {
+                    "round": r_idx + 1,
+                    "set_index": set_idx,
+                    "set_label": set_label,
+                    "layout": "multi_col_nc_grid",
+                    "hero_boxes": hero_boxes,
+                    "coll_boxes": coll_boxes,
+                    "pet_box": pbox,
+                }
+            )
+    return teams
 
 
 def assemble_multi_column_nc_grid(img, norm_boxes=None):
@@ -3522,8 +3591,8 @@ def _detect_guide_layout_kind(img):
     if ocr is None:
         return None, ""
     top = img[: min(H, max(220, round(H * 0.22))), :]
-    if max(top.shape[:2]) > 1600:
-        s = 1600.0 / max(top.shape[:2])
+    if max(top.shape[:2]) > 1000:
+        s = 1000.0 / max(top.shape[:2])
         top = cv2.resize(top, (round(top.shape[1] * s), round(top.shape[0] * s)))
     try:
         res, _ = ocr(top)
@@ -3550,7 +3619,12 @@ def _detect_guide_layout_kind(img):
     if (
         "DRAGONFORGE" in text
         or "FIRST 3-STAR" in text
-        or ("TRIAL" in text and "TRIAL DMG" not in text)
+        or (
+            "TRIAL" in text
+            and "TRIAL DMG" not in text
+            and "TRIALDMG" not in text
+            and not (W >= 2400 and H >= 3000)
+        )
     ):
         return "dragonforge_history", text
     return None, text
@@ -4996,6 +5070,9 @@ def detect_and_assemble_teams_for_image(
     # 0. Multi-column 3x6 Nightmare Corridor / Cursed Realm grid (e.g. 3888x5955 5w6pegdl2o1i1.png)
     elif W >= 3400 and H >= 5000:
         teams_geom = assemble_multi_column_nc_grid(img, None)
+    # 0.25. Groody 3x6 Cursed Realm grid (3100x4500)
+    elif 3050 <= W <= 3150 and 4400 <= H <= 4600:
+        teams_geom = assemble_groody_3100_grid(img)
     # 0.5. 4x2 TheAFKGuys TS grid (e.g. 3577x2986)
     elif W >= 3200 and 2400 <= H <= 3400:
         teams_geom = assemble_theafkguys_ts_grid(img)
@@ -5181,7 +5258,7 @@ def _get_ocr_engine():
     try:
         from rapidocr_onnxruntime import RapidOCR
 
-        _OCR_ENGINE_CACHE = RapidOCR()
+        _OCR_ENGINE_CACHE = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
     except Exception:
         _OCR_ENGINE_CACHE = None
     return _OCR_ENGINE_CACHE
