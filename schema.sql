@@ -1230,7 +1230,8 @@ insert into heroes (id, slug, name, faction, class, hero_type, role, rarity, is_
   (186, 'highborn-gwyneth', 'Gwyneth (Highborn)', 'Draconis', 'Tank', 'strength', 'Continuous Damage', 'legendary', false),
   (258, 'awakened-theowyn', 'Theowyn (Awakened)', 'Graveborn', 'Mage', 'intelligence', 'Buffer', 'legendary', true),
   (259, 'greisman', 'Greisman', 'Graveborn', 'Mage', 'intelligence', 'Debuffer', 'elite', false),
-  (260, 'highborn-brenna', 'Brenna (Highborn)', 'Draconis', 'Warrior', 'strength', 'Tank', 'legendary', false)
+  (260, 'highborn-brenna', 'Brenna (Highborn)', 'Draconis', 'Warrior', 'strength', 'Tank', 'legendary', false),
+  (261, 'fidella', 'Fidella', 'Celestial', 'Warrior', 'strength', 'Continuous Damage', 'elite', false)
 on conflict (id) do update set
   slug = excluded.slug, name = excluded.name, faction = excluded.faction,
   class = excluded.class, hero_type = excluded.hero_type, role = excluded.role, rarity = excluded.rarity,
