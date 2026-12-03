@@ -42,6 +42,10 @@ describe('HeroIconService', () => {
     expect(service.unitIdFor('Pandy Dumpty')).toBe(6019);
     expect(service.unitIdFor('Unknown Hero')).toBeNull();
     expect(service.iconUrl(52)).toBe('https://raw.githubusercontent.com/afk-mine/cdn/main/unit_icon_by_id/52.webp');
+    expect(service.lowestAscensionFor('Maetria (Awakened)')).toBe('legendary');
+    expect(service.lowestAscensionFor('Brenna (Highborn)')).toBe('legendary');
+    expect(service.lowestAscensionFor('Ezizh')).toBe('epic');
+    expect(service.lowestAscensionFor('Unknown Hero')).toBe('epic');
   });
 
   it('builds framed CDN URLs for ascension and supported investment levels', () => {

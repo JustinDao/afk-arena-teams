@@ -1,10 +1,36 @@
-import { ASCENSION_RANKS, AscensionRank, Investment, RosterEntry } from './models';
+import { ASCENSION_RANKS, AscensionRank, Hero, Investment, isLegendaryMinimumHero, RosterEntry } from './models';
 
 export function isAscensionAtLeast(rank: AscensionRank | null | undefined, threshold: AscensionRank): boolean {
   if (!rank) return false;
   const rankIndex = ASCENSION_RANKS.indexOf(rank);
   const thresholdIndex = ASCENSION_RANKS.indexOf(threshold);
   return rankIndex >= 0 && thresholdIndex >= 0 && rankIndex >= thresholdIndex;
+}
+
+export function minimumAscensionForHero(
+  hero: Pick<Hero, 'name' | 'isAwakened' | 'rarity'>,
+  lowestFromIcons?: AscensionRank | null,
+): AscensionRank {
+  if (isLegendaryMinimumHero(hero)) return 'legendary';
+  if (hero.rarity === 'elite') return 'epic';
+  return lowestFromIcons === 'legendary' ? 'legendary' : 'epic';
+}
+
+export function ascensionRanksForHero(
+  hero: Pick<Hero, 'name' | 'isAwakened' | 'rarity'>,
+  lowestFromIcons?: AscensionRank | null,
+): readonly AscensionRank[] {
+  const minRank = minimumAscensionForHero(hero, lowestFromIcons);
+  const minIndex = ASCENSION_RANKS.indexOf(minRank);
+  return minIndex > 0 ? ASCENSION_RANKS.slice(minIndex) : ASCENSION_RANKS;
+}
+
+export function clampAscensionToMinimum(
+  ascension: AscensionRank | null | undefined,
+  minRank: AscensionRank,
+): AscensionRank | null {
+  if (!ascension) return null;
+  return isAscensionAtLeast(ascension, minRank) ? ascension : minRank;
 }
 
 export function sanitizeInvestmentForAscension(

@@ -86,6 +86,7 @@ interface HeroRow {
   faction: string | null;
   class: string | null;
   hero_type: string;
+  rarity?: string | null;
   is_awakened: boolean;
 }
 
@@ -353,7 +354,7 @@ export class UserDataService {
       supabase.from('game_modes').select('id,slug,name,target_kind,sort_order,config').eq('enabled', true).order('sort_order'),
       supabase.from('targets').select('id,mode_id,slug,name,active_from,active_to').order('name'),
       supabase.from('nightmare_corridor_cycle_bosses').select('cycle_anchor_id,boss_target_id,position').order('position'),
-      supabase.from('heroes').select('id,name,icon_url,faction,class,hero_type,is_awakened').order('name'),
+      supabase.from('heroes').select('id,name,icon_url,faction,class,hero_type,rarity,is_awakened').order('name'),
       supabase.from('pets').select('id,name,pet_type,icon_url').order('name'),
     ]);
     if (modeResponse.error) throw new Error(`Could not load game modes: ${modeResponse.error.message}`);
@@ -378,6 +379,7 @@ export class UserDataService {
       id: hero.id,
       name: hero.name.replace(/^Awakened\s+/i, '').replace(/\s+\(Awakened\)$/i, ''),
       isAwakened: hero.is_awakened,
+      rarity: hero.rarity === 'legendary' ? 'legendary' as const : hero.rarity === 'elite' ? 'elite' as const : null,
       faction: hero.faction,
       class: hero.class,
       type: heroAttributeFromValue(hero.hero_type),

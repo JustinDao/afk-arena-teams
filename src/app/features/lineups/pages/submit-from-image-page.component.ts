@@ -18,7 +18,7 @@ import { CollectionBuildEditorComponent } from '../components/collection-build-e
 import { CollectionRecommendationEditorComponent } from '../components/collection-recommendation-editor/collection-recommendation-editor.component';
 import { FormationBoardComponent, FormationBoardPet, FormationBoardSlot } from '../components/formation-board/formation-board.component';
 import { HeroInvestmentEditorComponent } from '../components/hero-investment-editor/hero-investment-editor.component';
-import { defaultAscensionForInvestment, formatInvestment, parseInvestment } from '../investment';
+import { clampAscensionToMinimum, defaultAscensionForInvestment, formatInvestment, minimumAscensionForHero, parseInvestment } from '../investment';
 import { HEROES, PETS } from '../lineup-data';
 import { LineupsStore } from '../lineups.store';
 import { formatDamage, formatDuration, parseDamage, parseDuration } from '../lineup-display';
@@ -2184,9 +2184,16 @@ export class SubmitFromImagePageComponent implements OnDestroy {
                 collectionNodes,
                 hClass,
               );
+            const minRank = hero
+              ? minimumAscensionForHero(hero, this.heroIcons.lowestAscensionFor(resolvedName))
+              : 'epic';
             const ascension = hero
-              ? (defaultAscensionForInvestment(parseInvestment(s.investmentCode)) ??
-                 this.heroIcons.lowestAscensionFor(resolvedName))
+              ? clampAscensionToMinimum(
+                  s.ascension ??
+                    defaultAscensionForInvestment(parseInvestment(s.investmentCode)) ??
+                    minRank,
+                  minRank,
+                )
               : null;
             if (hero && s.heroId !== hero.id && s.bbox && s.bbox.length === 4) {
               this.saveCorrectedHeroTemplate(hero.id, this.toSlug(resolvedName), s.bbox, s.imageIndex ?? 0);
@@ -2200,7 +2207,7 @@ export class SubmitFromImagePageComponent implements OnDestroy {
               collectionLevel,
               collectionNodes,
               collectionSnapshot,
-              ascension: s.ascension ?? ascension,
+              ascension,
               needsReview: false,
               lowConfidenceReason: undefined,
             };
@@ -2341,11 +2348,14 @@ export class SubmitFromImagePageComponent implements OnDestroy {
     if (slot.heroId === null) return null;
     const hero = this.heroes().find((h) => h.id === slot.heroId);
     const parsedInv = parseInvestment(slot.investmentCode);
-    return (
+    const minRank = hero
+      ? minimumAscensionForHero(hero, this.heroIcons.lowestAscensionFor(displayHeroName(hero)))
+      : 'epic';
+    const raw =
       slot.ascension ??
       (parsedInv ? defaultAscensionForInvestment(parsedInv) : null) ??
-      (hero ? this.heroIcons.lowestAscensionFor(displayHeroName(hero)) : null)
-    );
+      (hero ? minRank : null);
+    return clampAscensionToMinimum(raw, minRank);
   }
 
   openSlot(index: number): void {
@@ -2775,10 +2785,14 @@ export class SubmitFromImagePageComponent implements OnDestroy {
         }
         const hero = this.heroes().find((h) => h.id === slot.heroId);
         const parsedInv = parseInvestment(slot.investmentCode);
-        const ascension =
+        const minRank = hero
+          ? minimumAscensionForHero(hero, this.heroIcons.lowestAscensionFor(displayHeroName(hero)))
+          : 'epic';
+        const rawAscension =
           slot.ascension ??
           defaultAscensionForInvestment(parsedInv) ??
-          (hero ? this.heroIcons.lowestAscensionFor(displayHeroName(hero)) : 'ascended');
+          (hero ? minRank : 'ascended');
+        const ascension = clampAscensionToMinimum(rawAscension, minRank);
 
         const heroClass = hero ? this.heroClassFor(hero) : null;
         const collectionSnapshot: CollectionSnapshot | null =

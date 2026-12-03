@@ -14,7 +14,7 @@ import { CollectionBuildEditorComponent } from '../components/collection-build-e
 import { CollectionRecommendationEditorComponent } from '../components/collection-recommendation-editor/collection-recommendation-editor.component';
 import { FormationBoardComponent, FormationBoardPet, FormationBoardSlot } from '../components/formation-board/formation-board.component';
 import { HeroInvestmentEditorComponent } from '../components/hero-investment-editor/hero-investment-editor.component';
-import { defaultAscensionForInvestment } from '../investment';
+import { clampAscensionToMinimum, defaultAscensionForInvestment, minimumAscensionForHero } from '../investment';
 import { COLLECTION_NODE_STATS } from '../collection-catalog';
 import { AscensionRank, DraftFormation, displayHeroName, Hero, isSpCapableHero, ModeConfig, Pet } from '../models';
 import { LineupsStore } from '../lineups.store';
@@ -217,11 +217,18 @@ export class SubmitPageComponent implements OnDestroy {
     const draft = this.store.draft();
     const slot = draft?.forms[draft.cur].slots[slotIndex];
     if (!slot || slot.hid === null) return null;
-    return slot.ascension ?? this.defaultAscension(this.heroFor(slot.hid), this.store.draftInvestment(slotIndex));
+    const hero = this.heroFor(slot.hid);
+    const minRank = this.minAscension(hero);
+    const raw = slot.ascension ?? this.defaultAscension(hero, this.store.draftInvestment(slotIndex));
+    return clampAscensionToMinimum(raw, minRank);
+  }
+
+  private minAscension(hero: Hero): AscensionRank {
+    return minimumAscensionForHero(hero, this.heroIcons.lowestAscensionFor(displayHeroName(hero)));
   }
 
   private defaultAscension(hero: Hero, investment: ReturnType<LineupsStore['draftInvestment']> = null): AscensionRank {
-    return defaultAscensionForInvestment(investment) ?? this.heroIcons.lowestAscensionFor(displayHeroName(hero));
+    return defaultAscensionForInvestment(investment) ?? this.minAscension(hero);
   }
 
   openSlot(index: number): void {

@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core'
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core'
 import { MatButtonModule } from '@angular/material/button'
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component'
+import { HeroIconService } from '../../../../core/hero-icons/hero-icon.service'
 import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component'
-import { formatInvestment, normalizeInvestmentCode, parseInvestment, sanitizeInvestmentForAscension } from '../../investment'
+import { ascensionRanksForHero, clampAscensionToMinimum, formatInvestment, minimumAscensionForHero, normalizeInvestmentCode, parseInvestment, sanitizeInvestmentForAscension } from '../../investment'
 import { ASCENSION_RANK_LABELS, ASCENSION_RANKS, AscensionRank, displayHeroName, Hero, Investment } from '../../models'
 
 type InvestmentPart = 'si' | 'furn' | 'eng';
@@ -14,15 +15,15 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
   template: `
     <div class="investment-editor">
       <div class="hero-heading">
-        <app-hero-icon [name]="displayName()" [imageUrl]="hero().iconUrl ?? null" size="large" [ascension]="ascension()" [investment]="parsedInvestment()" />
+        <app-hero-icon [name]="displayName()" [imageUrl]="hero().iconUrl ?? null" size="large" [ascension]="effectiveAscension()" [investment]="parsedInvestment()" />
         <strong>{{ displayName() }}</strong>
       </div>
       <label class="rank-field">
         <span>Ascension</span>
         <app-select
           class="full-width"
-          [options]="ascensionOptions"
-          [value]="ascension() ?? ''"
+          [options]="ascensionOptions()"
+          [value]="effectiveAscension() ?? ''"
           [disabled]="disabled()"
           [ariaLabel]="'Ascension for ' + displayName()"
           (valueChange)="setAscensionValue($event)"
@@ -118,21 +119,30 @@ type InvestmentPart = 'si' | 'furn' | 'eng';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HeroInvestmentEditorComponent {
-  readonly ascensionRanks = ASCENSION_RANKS;
-  readonly ascensionLabels = ASCENSION_RANK_LABELS;
-  readonly ascensionOptions: readonly AppSelectOption[] = ASCENSION_RANKS.map((rank) => ({
-    value: rank,
-    label: ASCENSION_RANK_LABELS[rank],
-  }));
-
-  setAscensionValue(value: string): void {
-    const rank = ASCENSION_RANKS.includes(value as AscensionRank) ? (value as AscensionRank) : null;
-    if (rank) this.setAscension(rank);
-  }
+  private readonly heroIcons = inject(HeroIconService);
   readonly hero = input.required<Hero>();
   readonly displayName = computed(() => displayHeroName(this.hero()));
+  readonly minAscension = computed(() =>
+    minimumAscensionForHero(this.hero(), this.heroIcons.lowestAscensionFor(this.displayName())),
+  );
+  readonly ascensionRanks = computed(() =>
+    ascensionRanksForHero(this.hero(), this.heroIcons.lowestAscensionFor(this.displayName())),
+  );
+  readonly ascensionLabels = ASCENSION_RANK_LABELS;
+  readonly ascensionOptions = computed<readonly AppSelectOption[]>(() =>
+    this.ascensionRanks().map((rank) => ({
+      value: rank,
+      label: ASCENSION_RANK_LABELS[rank],
+    })),
+  );
+
+  setAscensionValue(value: string): void {
+    const rank = this.ascensionRanks().includes(value as AscensionRank) ? (value as AscensionRank) : null;
+    if (rank) this.setAscension(rank);
+  }
   readonly investment = input('');
   readonly ascension = input<AscensionRank | null>(null);
+  readonly effectiveAscension = computed(() => clampAscensionToMinimum(this.ascension(), this.minAscension()));
   readonly disabled = input(false);
   readonly investmentChange = output<string>();
   readonly ascensionChange = output<AscensionRank | null>();
@@ -147,19 +157,19 @@ export class HeroInvestmentEditorComponent {
   readonly canSetEngraving = computed(() => this.rankIndex() >= ASCENSION_RANKS.indexOf('ascended_1'));
 
   private rankIndex(): number {
-    const rank = this.ascension();
+    const rank = this.effectiveAscension();
     return rank ? ASCENSION_RANKS.indexOf(rank) : -1;
   }
 
   updateAscension(event: Event): void {
     if (!(event.target instanceof HTMLSelectElement)) return;
     const value = event.target.value;
-    const selected = this.ascensionRanks.find((rank) => rank === value) ?? null;
+    const selected = this.ascensionRanks().find((rank) => rank === value) ?? null;
     this.handleAscensionChange(selected);
   }
 
   setAscension(rank: AscensionRank): void {
-    this.handleAscensionChange(rank);
+    this.handleAscensionChange(clampAscensionToMinimum(rank, this.minAscension()));
   }
 
   private handleAscensionChange(selected: AscensionRank | null): void {

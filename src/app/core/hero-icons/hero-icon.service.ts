@@ -18,10 +18,13 @@ const NAME_ALIASES: Readonly<Record<string, string>> = {
   astarv: 'Astar',
   daemina: 'Daemia',
   envydiel: 'Awakened Envydiel',
+  eugene: 'Awakened Eugene',
   gavus: 'Awakened Gavus',
   hybris: 'Awakened Hybris',
   joan: 'Joan of Arc',
+  maetria: 'Awakened Maetria',
   rosa: 'Rosaline',
+  zohra: 'Awakened Zohra',
 };
 
 function normalizeName(name: string): string {
@@ -71,7 +74,12 @@ export class HeroIconService {
   }
 
   lowestAscensionFor(heroName: string): AscensionRank {
-    return this.unitFor(heroName)?.rarity === 'legendary' ? 'legendary' : 'epic';
+    const unit = this.unitFor(heroName);
+    if (unit) return unit.rarity === 'legendary' ? 'legendary' : 'epic';
+    const trimmed = heroName.trim();
+    return /\((?:awakened|highborn)\)$/i.test(trimmed) || /^(?:awakened|highborn)\s+/i.test(trimmed)
+      ? 'legendary'
+      : 'epic';
   }
 
   iconUrl(unitId: number): string {

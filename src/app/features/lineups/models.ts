@@ -2,6 +2,7 @@ export interface Hero {
   readonly id: number;
   readonly name: string;
   readonly isAwakened?: boolean;
+  readonly rarity?: 'elite' | 'legendary' | null;
   readonly faction?: string | null;
   readonly class?: string | null;
   readonly type?: import('./hero-classification').HeroAttribute | null;
@@ -47,6 +48,16 @@ export function displayHeroName(hero: Pick<Hero, 'name' | 'isAwakened'>): string
 
 export function isSpCapableHero(hero: Pick<Hero, 'name' | 'isAwakened'>): boolean {
   return Boolean(hero.isAwakened) || /\(highborn\)/i.test(hero.name);
+}
+
+export function isLegendaryMinimumHero(hero: Pick<Hero, 'name' | 'isAwakened' | 'rarity'>): boolean {
+  if (hero.rarity === 'legendary') return true;
+  if (hero.rarity === 'elite') return false;
+  return (
+    Boolean(hero.isAwakened) ||
+    /\((?:awakened|highborn)\)/i.test(hero.name) ||
+    /^(?:awakened|highborn)\s+/i.test(hero.name)
+  );
 }
 
 export interface Pet {

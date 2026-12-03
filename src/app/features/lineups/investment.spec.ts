@@ -1,7 +1,10 @@
 import {
+  ascensionRanksForHero,
+  clampAscensionToMinimum,
   defaultAscensionForInvestment,
   formatInvestment,
   isAscensionAtLeast,
+  minimumAscensionForHero,
   parseInvestment,
   rosterInvestment,
   sanitizeInvestmentForAscension,
@@ -139,6 +142,36 @@ describe('investment codes', () => {
     it('returns null when investment is null or zeroed', () => {
       expect(defaultAscensionForInvestment(null)).toBeNull();
       expect(defaultAscensionForInvestment({ si: 0, furn: 0, eng: 0 })).toBeNull();
+    });
+  });
+
+  describe('hero minimum ascension', () => {
+    it('returns legendary minimum and omits epic/epic_plus for Awakened and Highborn heroes', () => {
+      expect(minimumAscensionForHero({ name: 'Maetria', isAwakened: true })).toBe('legendary');
+      expect(minimumAscensionForHero({ name: 'Lan (Highborn)' })).toBe('legendary');
+      expect(minimumAscensionForHero({ name: 'Hildwin', rarity: 'legendary' })).toBe('legendary');
+      expect(minimumAscensionForHero({ name: 'Lan' }, 'legendary')).toBe('legendary');
+
+      const awakenedRanks = ascensionRanksForHero({ name: 'Maetria', isAwakened: true });
+      expect(awakenedRanks).not.toContain('epic');
+      expect(awakenedRanks).not.toContain('epic_plus');
+      expect(awakenedRanks[0]).toBe('legendary');
+    });
+
+    it('keeps epic and epic_plus for standard elite-base heroes', () => {
+      expect(minimumAscensionForHero({ name: 'Rowan', rarity: 'elite' })).toBe('epic');
+      expect(minimumAscensionForHero({ name: 'Rowan' }, 'epic')).toBe('epic');
+
+      const standardRanks = ascensionRanksForHero({ name: 'Rowan', rarity: 'elite' });
+      expect(standardRanks[0]).toBe('epic');
+      expect(standardRanks[1]).toBe('epic_plus');
+    });
+
+    it('clamps below-minimum ascensions up to the minimum rank', () => {
+      expect(clampAscensionToMinimum('epic', 'legendary')).toBe('legendary');
+      expect(clampAscensionToMinimum('epic_plus', 'legendary')).toBe('legendary');
+      expect(clampAscensionToMinimum('legendary_plus', 'legendary')).toBe('legendary_plus');
+      expect(clampAscensionToMinimum(null, 'legendary')).toBeNull();
     });
   });
 });

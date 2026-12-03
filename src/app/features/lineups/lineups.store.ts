@@ -42,7 +42,9 @@ import {
   DEFENSE_COLLECTION_NODE_STATS,
 } from './collection-catalog';
 import {
+  clampAscensionToMinimum,
   formatInvestment as formatInvestmentCode,
+  minimumAscensionForHero,
   parseInvestment,
   rosterInvestment,
   sanitizeInvestmentForAscension,
@@ -486,8 +488,11 @@ export class LineupsStore {
     const currentEntry = roster[heroId];
     if (!currentEntry) return false;
 
+    const hero = this.heroesSignal().find((h) => h.id === heroId);
+    const nextAscension = hero ? clampAscensionToMinimum(ascension, minimumAscensionForHero(hero)) : ascension;
+
     const parsed = rosterInvestment(currentEntry);
-    const sanitized = sanitizeInvestmentForAscension(parsed, ascension);
+    const sanitized = sanitizeInvestmentForAscension(parsed, nextAscension);
     const hasSanitizedChanges = sanitized !== null && (
       sanitized.si !== parsed?.si ||
       sanitized.furn !== parsed?.furn ||
@@ -496,7 +501,7 @@ export class LineupsStore {
 
     const updatedEntry: RosterEntry = {
       ...currentEntry,
-      ascension,
+      ascension: nextAscension,
       ...(hasSanitizedChanges
         ? {
             inv: formatInvestmentCode(sanitized),
@@ -577,10 +582,12 @@ export class LineupsStore {
   updateDraftAscension(value: AscensionRank | null, slotIndex: number): void {
     this.updateDraft((draft) => {
       const slot = draft.forms[draft.cur].slots[slotIndex];
-      slot.ascension = value;
+      const hero = slot.hid !== null ? this.heroesSignal().find((h) => h.id === slot.hid) : undefined;
+      const nextAscension = hero ? clampAscensionToMinimum(value, minimumAscensionForHero(hero)) : value;
+      slot.ascension = nextAscension;
       const parsed = parseInvestment(slot.inv);
       if (parsed) {
-        const sanitized = sanitizeInvestmentForAscension(parsed, value);
+        const sanitized = sanitizeInvestmentForAscension(parsed, nextAscension);
         if (
           sanitized &&
           (sanitized.si !== parsed.si ||

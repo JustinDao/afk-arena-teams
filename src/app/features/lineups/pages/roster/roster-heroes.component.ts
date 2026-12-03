@@ -9,7 +9,7 @@ import { AddHeroModalComponent } from '../../components/add-hero-modal/add-hero-
 import { HeroFiltersComponent } from '../../components/hero-filters/hero-filters.component';
 import { factionOptions, filterHeroes } from '../../hero-filters';
 import { HeroAttribute } from '../../hero-classification';
-import { defaultAscensionForInvestment, rosterInvestment } from '../../investment';
+import { clampAscensionToMinimum, defaultAscensionForInvestment, minimumAscensionForHero, rosterInvestment } from '../../investment';
 import { AscensionRank, displayHeroName, Hero, Investment } from '../../models';
 import { LineupsStore } from '../../lineups.store';
 
@@ -75,9 +75,11 @@ export class RosterHeroesComponent {
   }
 
   ascensionOf(hero: Hero): AscensionRank {
-    return this.store.roster()[hero.id]?.ascension
+    const minRank = minimumAscensionForHero(hero, this.heroIcons.lowestAscensionFor(displayHeroName(hero)));
+    const raw = this.store.roster()[hero.id]?.ascension
       ?? defaultAscensionForInvestment(this.investmentOf(hero.id))
-      ?? this.heroIcons.lowestAscensionFor(displayHeroName(hero));
+      ?? minRank;
+    return clampAscensionToMinimum(raw, minRank) ?? minRank;
   }
 
   addHero(heroId: number): void {
