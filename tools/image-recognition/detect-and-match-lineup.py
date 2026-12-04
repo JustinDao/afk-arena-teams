@@ -2510,24 +2510,45 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta):
     decoded_rounds = []
     for r_idx, r_rows in enumerate(rounds, start=1):
         row_masks = []
+        scan_x1 = min(960, left_panel.shape[1])
         for y0, y1 in r_rows:
             r_diff = np.max(
-                np.abs(left_panel[y0:y1, :880].astype(np.float32) - bg_color), axis=2
+                np.abs(left_panel[y0:y1, :scan_x1].astype(np.float32) - bg_color), axis=2
             )
             row_masks.append((r_diff > 28).astype(np.float32).mean(axis=0))
         col_profile = np.percentile(np.stack(row_masks, axis=0), 80, axis=0)
         c_segs = []
         in_c = False
-        for x in range(145, 875):
+        for x in range(140, scan_x1):
             if col_profile[x] > 0.45 and not in_c:
                 x_start = x
                 in_c = True
             elif col_profile[x] <= 0.45 and in_c:
-                if x - x_start >= 60:
+                if x - x_start >= 55:
                     c_segs.append((x_start, x))
                 in_c = False
-        if in_c and 875 - x_start >= 60:
-            c_segs.append((x_start, 875))
+        if in_c and scan_x1 - x_start >= 55:
+            c_segs.append((x_start, scan_x1))
+        # Complete missing dark-portrait columns (e.g. Awakened Theowyn / Velufira) onto a 6-column grid
+        if 4 <= len(c_segs) < 6:
+            widths = [b - a for a, b in c_segs if 65 <= (b - a) <= 135]
+            cw = int(round(float(np.median(widths)))) if widths else max(80, r_rows[0][1] - r_rows[0][0])
+            diffs = [
+                c_segs[k + 1][0] - c_segs[k][0]
+                for k in range(len(c_segs) - 1)
+                if 85 <= (c_segs[k + 1][0] - c_segs[k][0]) <= 145
+            ]
+            step = int(round(float(np.median(diffs)))) if diffs else round(cw * 1.22)
+            base_x0 = c_segs[0][0]
+            completed = []
+            for k in range(6):
+                exp_x0 = base_x0 + k * step
+                snap = min(c_segs, key=lambda s: abs(s[0] - exp_x0))
+                if abs(snap[0] - exp_x0) <= 28:
+                    completed.append(snap)
+                else:
+                    completed.append((exp_x0, min(scan_x1, exp_x0 + cw)))
+            c_segs = completed
         if len(c_segs) < 6:
             continue
 
@@ -5217,9 +5238,28 @@ def detect_and_assemble_teams_for_image(
         left_rounds = decode_left_panel_rounds(
             img, matcher, type_tensors, hero_meta, pet_meta
         )
-        for i, t in enumerate(solved_teams):
-            if i < len(left_rounds):
-                lr = left_rounds[i]
+        # Pair each left_round to its solved_team by vertical Y-center proximity (never blind positional index!)
+        used_lr = set()
+        for t in solved_teams:
+            h_ys = [h["bbox"][1] + 0.5 * h["bbox"][3] for h in (t.get("heroes") or []) if h.get("bbox") and len(h["bbox"]) == 4]
+            if not h_ys:
+                continue
+            t_cy = float(np.median(h_ys))
+            best_li, best_dist = None, 420.0
+            for li, lr in enumerate(left_rounds):
+                if li in used_lr or not lr.get("primary_row"):
+                    continue
+                pb = lr["primary_row"]["bbox"]
+                lr_y0 = pb[1]
+                lr_cy = lr_y0 + 0.5 * pb[3]
+                # Left primary row sits near or slightly above the middle-panel hero row
+                d = abs(lr_cy - t_cy)
+                if d < best_dist:
+                    best_dist = d
+                    best_li = li
+            if best_li is not None:
+                used_lr.add(best_li)
+                lr = left_rounds[best_li]
                 p_row = lr["primary_row"]
                 t["pet"] = {
                     "id": p_row["pet_id"],
@@ -5361,12 +5401,7 @@ _OFFMETA_WATCHLIST = frozenset({"oden", "warek", "talene", "kaz", "tidus"})
 def _is_sp_capable_hero(h):
     slug = (h.get("slug") or "").lower()
     name = (h.get("name") or "").lower()
-    return (
-        slug.startswith("awakened-")
-        or slug.startswith("highborn-")
-        or "(awakened)" in name
-        or "(highborn)" in name
-    )
+    return slug.startswith("awakened-") or "(awakened)" in name
 
 
 _SP_BADGE_TMPLS = None

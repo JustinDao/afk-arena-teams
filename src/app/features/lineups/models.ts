@@ -47,7 +47,7 @@ export function displayHeroName(hero: Pick<Hero, 'name' | 'isAwakened'>): string
 }
 
 export function isSpCapableHero(hero: Pick<Hero, 'name' | 'isAwakened'>): boolean {
-  return Boolean(hero.isAwakened) || /\(highborn\)/i.test(hero.name);
+  return Boolean(hero.isAwakened);
 }
 
 export function isLegendaryMinimumHero(hero: Pick<Hero, 'name' | 'isAwakened' | 'rarity'>): boolean {
