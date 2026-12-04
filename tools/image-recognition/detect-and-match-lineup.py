@@ -631,11 +631,12 @@ def assemble_staggered_teams(img, norm_boxes):
         ) or (len(left_col) < 3 and left_col[0][1] > right_col[0][1] + 0.75 * dy and y_0 > dy):
             y_0 = y_0 - dy
 
-        pet_y = (
-            right_col[0][1]
-            if right_col[0][1] < y_0 - round(15 * scale)
-            else max(0, round(y_0 - 0.35 * dy))
-        )
+        pet_cands = [
+            b[1]
+            for b in right_col
+            if (y_0 - round(0.75 * dy)) <= b[1] < (y_0 - round(15 * scale))
+        ]
+        pet_y = pet_cands[-1] if pet_cands else max(0, round(y_0 - 0.35 * dy))
         pet_box = [x_R, pet_y, med_w, med_w]
         # In-game formation order: Front-top (1), Front-bot (2), Back-top (3), Back-mid (4), Back-bot (5)
         hero_slots = [
@@ -1158,7 +1159,7 @@ def assemble_groody_3100_grid(img):
         for r_idx, hy in enumerate(row_ys):
             hero_boxes = [[hx, hy, hw, hw] for hx in hxs]
             coll_boxes = [[hx + c_off_x, hy + c_off_y, cw, cw] for hx in hxs]
-            pbox = [min(W - pw - 1, hxs[4] + round(80 * sx)), max(0, hy - round(64 * sy)), pw, pw]
+            pbox = [min(W - pw - 1, hxs[4] + round(80 * sx)), max(0, hy - round(44 * sy)), pw, pw]
             teams.append(
                 {
                     "round": r_idx + 1,
