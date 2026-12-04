@@ -2237,7 +2237,7 @@ def solve_teams(
     return solved_teams
 
 
-def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta):
+def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, primary_only=False):
     """
     Decode the left panel (x=0..1048) of a 2-column community guide (such as lydydxhxpyyh1.png):
     extracts each round's primary pet(s), primary hero slot alternatives, and all substitute/alternative teams.
@@ -2502,10 +2502,30 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta):
 
     rounds = []
     for seg in row_segs:
-        if not rounds or (seg[0] - rounds[-1][-1][1]) > 50:
+        if not rounds:
             rounds.append([seg])
         else:
-            rounds[-1].append(seg)
+            prev_y1 = rounds[-1][-1][1]
+            gap = seg[0] - prev_y1
+            if gap > 50:
+                # Only start a new round if the gap contains a bright "Round N:" header:
+                # smooth background on the left flank (x=170..320) + bright white text in x=380..640.
+                band = left_panel[prev_y1 : seg[0], :].astype(np.float32)
+                has_header = False
+                if band.shape[0] >= 20 and band.shape[1] >= 640:
+                    fl_std = band[:, 170:320, :].std(axis=(1, 2))
+                    cw = (
+                        (band[:, 380:640, 2] > 210)
+                        & (band[:, 380:640, 1] > 205)
+                        & (band[:, 380:640, 0] > 195)
+                    ).sum(axis=1)
+                    has_header = int(((fl_std < 22.0) & (cw >= 15)).sum()) >= 20
+                if has_header:
+                    rounds.append([seg])
+                else:
+                    rounds[-1].append(seg)
+            else:
+                rounds[-1].append(seg)
 
     decoded_rounds = []
     for r_idx, r_rows in enumerate(rounds, start=1):
@@ -2529,31 +2549,61 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta):
                 in_c = False
         if in_c and scan_x1 - x_start >= 55:
             c_segs.append((x_start, scan_x1))
-        # Complete missing dark-portrait columns (e.g. Awakened Theowyn / Velufira) onto a 6-column grid
+        # Split wide merged segments (e.g. col 4 hero + col 5 pet fused by overlapping sub-icons)
+        # before grid completion so col 5 never shifts onto the right-hand time/damage digits.
+        norm_widths = [b - a for a, b in c_segs if 65 <= (b - a) <= 135]
+        cw = int(round(float(np.median(norm_widths)))) if norm_widths else max(80, r_rows[0][1] - r_rows[0][0])
+        diffs = [
+            c_segs[k + 1][0] - c_segs[k][0]
+            for k in range(len(c_segs) - 1)
+            if 85 <= (c_segs[k + 1][0] - c_segs[k][0]) <= 145
+        ]
+        step = int(round(float(np.median(diffs)))) if diffs else round(cw * 1.22)
+        split_segs = []
+        for a, b in c_segs:
+            w = b - a
+            if w > round(cw * 1.65) and step > 0:
+                n_sub = max(2, int(round((w + (step - cw)) / float(step))))
+                for j in range(n_sub):
+                    sa = a + j * step
+                    sb = min(b, sa + cw)
+                    if sb - sa >= 50:
+                        split_segs.append((sa, sb))
+            else:
+                split_segs.append((a, b))
+        c_segs = split_segs
+        # Complete missing dark-portrait columns (e.g. Odysseus in col 0, Awakened Theowyn / Velufira in interior)
+        # onto a uniform 6-column grid by testing leading-column shifts s=0..(6-len(c_segs)) and picking
+        # the alignment with highest non-background content across all 6 columns.
         if 4 <= len(c_segs) < 6:
-            widths = [b - a for a, b in c_segs if 65 <= (b - a) <= 135]
-            cw = int(round(float(np.median(widths)))) if widths else max(80, r_rows[0][1] - r_rows[0][0])
-            diffs = [
-                c_segs[k + 1][0] - c_segs[k][0]
-                for k in range(len(c_segs) - 1)
-                if 85 <= (c_segs[k + 1][0] - c_segs[k][0]) <= 145
-            ]
-            step = int(round(float(np.median(diffs)))) if diffs else round(cw * 1.22)
-            base_x0 = c_segs[0][0]
-            completed = []
-            for k in range(6):
-                exp_x0 = base_x0 + k * step
-                snap = min(c_segs, key=lambda s: abs(s[0] - exp_x0))
-                if abs(snap[0] - exp_x0) <= 28:
-                    completed.append(snap)
-                else:
-                    completed.append((exp_x0, min(scan_x1, exp_x0 + cw)))
-            c_segs = completed
+            best_completed = None
+            best_score = -1.0
+            for lead_shift in range(0, 6 - len(c_segs) + 1):
+                base_x0 = c_segs[0][0] - lead_shift * step
+                if base_x0 < 130 or base_x0 + 5 * step + cw > scan_x1 + 30:
+                    continue
+                completed = []
+                score = 0.0
+                for k in range(6):
+                    exp_x0 = base_x0 + k * step
+                    snap = min(c_segs, key=lambda s: abs(s[0] - exp_x0))
+                    if abs(snap[0] - exp_x0) <= 28:
+                        seg = snap
+                    else:
+                        seg = (max(0, exp_x0), min(scan_x1, exp_x0 + cw))
+                    completed.append(seg)
+                    score += float(col_profile[seg[0] : seg[1]].mean()) if seg[1] > seg[0] else 0.0
+                if score > best_score:
+                    best_score = score
+                    best_completed = completed
+            if best_completed is not None:
+                c_segs = best_completed
         if len(c_segs) < 6:
             continue
 
         round_teams = []
-        for t_idx, (y0, y1) in enumerate(r_rows, start=1):
+        rows_to_decode = r_rows[:1] if primary_only else r_rows
+        for t_idx, (y0, y1) in enumerate(rows_to_decode, start=1):
             h = y1 - y0
             hero_slots = []
             for c_idx in range(5):
