@@ -5395,7 +5395,29 @@ def _hungarian_min_cost(cost_matrix):
     return ans
 
 
-_OFFMETA_WATCHLIST = frozenset({"oden", "warek", "talene", "kaz", "tidus"})
+def _load_sus_watchlists():
+    """Load rarely-used hero and pet watchlists (<=5x meta usage + basic pets) from sus-watchlist.json."""
+    fallback_heroes = frozenset({"oden", "warek", "talene", "kaz", "tidus"})
+    fallback_pets = frozenset({"dreary-ball", "tufty-ears", "grassy-orb"})
+    cfg_path = Path(__file__).resolve().parent / "sus-watchlist.json"
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        exempt_h = {s.lower() for s in (data.get("exempt_hero_slugs") or [])}
+        exempt_p = {s.lower() for s in (data.get("exempt_pet_slugs") or [])}
+        heroes = frozenset(
+            s.lower() for s in (data.get("sus_hero_slugs") or []) if s.lower() not in exempt_h
+        )
+        pets = frozenset(
+            s.lower()
+            for s in ((data.get("sus_pet_slugs") or []) + (data.get("basic_pet_slugs") or []))
+            if s.lower() not in exempt_p
+        )
+        return (heroes or fallback_heroes), (pets or fallback_pets)
+    except Exception:
+        return fallback_heroes, fallback_pets
+
+
+_OFFMETA_WATCHLIST, _OFFMETA_PET_WATCHLIST = _load_sus_watchlists()
 
 
 def _is_sp_capable_hero(h):
@@ -5609,7 +5631,7 @@ def _resolve_duplicates_and_flag_confidence(solved_teams, hero_meta):
                         h["visual_alternatives"] = alts[:5]
                         h["reassigned_from_duplicate"] = True
 
-        # 2. Flag low-confidence or off-meta-watchlist hero slots for quick review.
+        # 2. Flag low-confidence, off-meta (<=5x usage), missing, or duplicate heroes/pets for review.
         # Note: hero MSE values are on a 0..3000+ pixel-squared scale.
         for h in slots:
             mse = float(h.get("mse") if h.get("mse") is not None else 0.0)
@@ -5620,13 +5642,38 @@ def _resolve_duplicates_and_flag_confidence(solved_teams, hero_meta):
                 reasons.append(f"high visual distance ({mse:.0f})")
             if alt_mse is not None and 0.0 <= (alt_mse - mse) < 25.0 and mse >= 900.0:
                 reasons.append(f"close to {alts[0].get('name', 'alt')}")
-            if (h.get("slug") or "").lower() in _OFFMETA_WATCHLIST and mse >= 900.0:
-                reasons.append("rarely-used hero match — verify portrait")
+            if (h.get("slug") or "").lower() in _OFFMETA_WATCHLIST:
+                reasons.append("rarely-used hero (<=5x usage) — verify portrait")
             if h.get("reassigned_from_duplicate"):
                 reasons.append("swapped to avoid duplicate hero across teams")
             if reasons:
                 h["low_confidence"] = True
                 h["low_confidence_reason"] = "; ".join(reasons)
+
+        # 3. Team-level structural & pet SUS checks (missing hero, duplicate hero, missing/rare pet).
+        for t in group:
+            valid_heroes = [h for h in (t.get("heroes") or []) if h.get("id") is not None]
+            if len(valid_heroes) < 5:
+                t["hero_warning"] = f"missing hero ({len(valid_heroes)}/5 detected) — verify lineup"
+            seen_in_team = set()
+            for h in valid_heroes:
+                if h["id"] in seen_in_team:
+                    h["low_confidence"] = True
+                    prev = h.get("low_confidence_reason")
+                    msg = "duplicate hero in team"
+                    h["low_confidence_reason"] = f"{prev}; {msg}" if prev else msg
+                seen_in_team.add(h["id"])
+
+            pet = t.get("pet")
+            if not isinstance(pet, dict) or pet.get("id") is None:
+                t["pet_warning"] = "missing pet — verify pet icon"
+            else:
+                p_slug = (pet.get("slug") or "").lower()
+                if p_slug in _OFFMETA_PET_WATCHLIST:
+                    p_name = pet.get("name") or p_slug
+                    pet["low_confidence"] = True
+                    pet["low_confidence_reason"] = "rarely-used/basic pet (<=5x usage) — verify pet icon"
+                    t["pet_warning"] = f"rarely-used/basic pet ({p_name}) — verify pet icon"
 
 
 def _extract_guide_results_and_target_hints(img, solved_teams):

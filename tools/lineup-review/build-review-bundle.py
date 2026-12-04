@@ -58,7 +58,19 @@ def build_bundle(jsonl_path: Path, images_dir: Path, flagged_only: bool) -> int:
                 for t_idx, team in enumerate(lset.get("teams") or []):
                     heroes = team.get("heroes") or []
                     sus_heroes = [h["name"] for h in heroes if h.get("low_confidence") or h.get("needs_review")]
-                    has_flag = bool(sus_heroes or team.get("result_warning") or team.get("pet_warning"))
+                    if team.get("hero_warning"):
+                        sus_heroes.append("MISSING HERO")
+                    pet_obj = team.get("pet")
+                    if not isinstance(pet_obj, dict) or pet_obj.get("id") is None:
+                        sus_heroes.append("MISSING PET")
+                    elif pet_obj.get("low_confidence") or team.get("pet_warning"):
+                        sus_heroes.append(f"Pet: {pet_obj.get('name') or 'unknown'}")
+                    has_flag = bool(
+                        sus_heroes
+                        or team.get("result_warning")
+                        or team.get("pet_warning")
+                        or team.get("hero_warning")
+                    )
                     if flagged_only and not has_flag:
                         continue
 
