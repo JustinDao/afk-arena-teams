@@ -2072,9 +2072,11 @@ def solve_teams(
                 chibi_cutoff = 3300.0 if layout == "abex_4x2_grid" else 2400.0
                 strong_margin = (
                     layout == "theafkguys_ts_grid"
-                    and best_d <= 3400.0
                     and runner_d is not None
-                    and runner_d >= best_d * 1.35
+                    and (
+                        (best_d <= 3400.0 and runner_d >= best_d * 1.24)
+                        or (best_d <= 4100.0 and runner_d >= best_d * 1.45)
+                    )
                 )
                 if best_d <= chibi_cutoff or strong_margin:
                     p_info = pet_meta[best_pid]
