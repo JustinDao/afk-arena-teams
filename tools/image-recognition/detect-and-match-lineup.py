@@ -2068,10 +2068,16 @@ def solve_teams(
             chibi_ranked = _match_theafkguys_chibi_pet(img, team, pet_meta)
             if chibi_ranked:
                 best_d, best_pid = chibi_ranked[0]
+                runner_d = chibi_ranked[1][0] if len(chibi_ranked) > 1 else None
                 chibi_cutoff = 3300.0 if layout == "abex_4x2_grid" else 2400.0
-                if best_d <= chibi_cutoff:
+                strong_margin = (
+                    layout == "theafkguys_ts_grid"
+                    and best_d <= 3400.0
+                    and runner_d is not None
+                    and runner_d >= best_d * 1.35
+                )
+                if best_d <= chibi_cutoff or strong_margin:
                     p_info = pet_meta[best_pid]
-                    runner_d = chibi_ranked[1][0] if len(chibi_ranked) > 1 else None
                     pet_out = {
                         "id": p_info["id"],
                         "slug": p_info["slug"],
@@ -2426,19 +2432,57 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, pr
         local_bg = (
             np.median(gap_patch, axis=(0, 1)) if gap_patch.size > 0 else bg_color
         )
+        roi_x1 = min(left_panel.shape[1], x_pet + round(h * 1.95))
         roi = left_panel[
-            max(0, y0 - 8) : min(left_panel.shape[0], y0 + h + 22), x_pet:868
+            max(0, y0 - 8) : min(left_panel.shape[0], y0 + h + 22), x_pet:roi_x1
         ]
         d = np.max(np.abs(roi.astype(np.float32) - local_bg), axis=2)
         col_active = (d > 30).mean(axis=0)
-        active_xs = np.where(col_active > 0.22)[0]
+        # Stop before any right-hand damage/time digits separated by a >=12px empty gap past x_pet + h*0.85
+        stop_x = len(col_active)
+        gap_run = 0
+        min_check = min(len(col_active), round(h * 0.85))
+        for cx in range(min_check, len(col_active)):
+            if col_active[cx] <= 0.14:
+                gap_run += 1
+                if gap_run >= 12:
+                    stop_x = cx - gap_run + 1
+                    break
+            else:
+                gap_run = 0
+        active_xs = np.where(col_active[:stop_x] > 0.22)[0]
         span_w = int(active_xs[-1]) + 1 if len(active_xs) else h
 
         tr_patch = left_panel[y0 + 3 : y0 + 22, x_pet + h - 20 : x_pet + h + 15]
         tr_d = np.max(np.abs(tr_patch.astype(np.float32) - local_bg), axis=2) if tr_patch.size else np.zeros((1, 1))
         tr_empty = float((tr_d < 26).mean()) > 0.65 if tr_patch.size else True
 
-        if span_w >= 150 or (x_pet + span_w) >= 862:
+        best_mode, best_objs, best_top5, best_mse = "single", [pet_meta[r1["id"]]], r1_list[:5], mse_single
+
+        if span_w >= round(h * 1.12) or tr_empty:
+            p2_sz = round(h * 0.68)
+            b2 = [
+                [x_pet - 2, y0 - 4, p2_sz, p2_sz],
+                [x_pet + max(span_w, h + 18) - p2_sz, y0 + h - p2_sz + 6, p2_sz, p2_sz],
+            ]
+            r2_lists = [
+                matcher.rank_candidates_in_box(
+                    left_panel,
+                    pb,
+                    "pet",
+                    type_tensors,
+                    scales=(0.88, 0.96, 1.04, 1.12),
+                    pad_ratio=0.25,
+                    stride=1,
+                )
+                for pb in b2
+            ]
+            r2 = [lst[0] for lst in r2_lists]
+            mse2 = float(np.mean([x["mse"] for x in r2]))
+            if mse2 < best_mse * 0.95:
+                best_mode, best_objs, best_top5, best_mse = "split_2", [pet_meta[x["id"]] for x in r2], r2_lists[0][:5], mse2
+
+        if span_w >= round(h * 1.65):
             p_sz = round(h * 0.58)
             boxes = [
                 [x_pet - 4, y0 - 8, p_sz, p_sz],
@@ -2458,32 +2502,11 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, pr
                 for pb in boxes
             ]
             r3 = [lst[0] for lst in r3_lists]
-            if float(np.mean([x["mse"] for x in r3])) < mse_single * 0.95:
-                return "split_3", [pet_meta[x["id"]] for x in r3], r3_lists[0][:5]
+            mse3 = float(np.mean([x["mse"] for x in r3]))
+            if mse3 < best_mse * 0.92 and len({x["id"] for x in r3}) == 3:
+                best_mode, best_objs, best_top5, best_mse = "split_3", [pet_meta[x["id"]] for x in r3], r3_lists[0][:5], mse3
 
-        if span_w >= 102 or tr_empty:
-            p2_sz = round(h * 0.68)
-            b2 = [
-                [x_pet - 2, y0 - 4, p2_sz, p2_sz],
-                [x_pet + max(span_w, h + 18) - p2_sz, y0 + h - p2_sz + 6, p2_sz, p2_sz],
-            ]
-            r2_lists = [
-                matcher.rank_candidates_in_box(
-                    left_panel,
-                    pb,
-                    "pet",
-                    type_tensors,
-                    scales=(0.88, 0.96, 1.04, 1.12),
-                    pad_ratio=0.25,
-                    stride=1,
-                )
-                for pb in b2
-            ]
-            r2 = [lst[0] for lst in r2_lists]
-            if float(np.mean([x["mse"] for x in r2])) < mse_single * 0.95:
-                return "split_2", [pet_meta[x["id"]] for x in r2], r2_lists[0][:5]
-
-        return "single", [pet_meta[r1["id"]]], r1_list[:5]
+        return best_mode, best_objs, best_top5
 
     diff = np.max(np.abs(left_panel[:, 165:760].astype(np.float32) - bg_color), axis=2)
     row_fill = (diff > 28).astype(np.float32).mean(axis=1)
