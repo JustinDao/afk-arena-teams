@@ -204,7 +204,12 @@ def _extract_below_icon_engraving(img, hbox, glyphs, en_tier=0):
     if c0 != "E" or s0 < 0.55:
         return None
     digits = [k for k in glyphs if k.isdigit()]
-    tens_allowed = [d for d in digits if int(d) >= (6 if en_tier >= 60 else 3)]
+    if en_tier >= 80:
+        tens_allowed = [d for d in digits if d in ("8", "9")]
+    elif en_tier >= 60:
+        tens_allowed = [d for d in digits if d in ("6", "7")]
+    else:
+        tens_allowed = [d for d in digits if d in ("3", "4", "5")]
     c1, s1 = _match_ch(line1[1][2], tens_allowed or digits)
     c2, s2 = _match_ch(line1[2][2], digits)
     if c1 is None or c2 is None or s1 < 0.50 or s2 < 0.50:
@@ -222,50 +227,72 @@ def detect_hero_investment(img, hbox):
     if w <= 0 or bh <= 0:
         return None
 
-    y0 = max(0, int(y + 0.72 * bh))
-    y1 = min(img.shape[0], int(y + 1.28 * bh))
-    x0 = max(0, int(x - 0.18 * w))
-    x1 = min(img.shape[1], int(x + 1.18 * w))
-    if y1 <= y0 or x1 <= x0:
-        return None
-
-    strip = img[y0:y1, x0:x1]
-    if w != 140:
-        scale = 140.0 / float(w)
-        strip = cv2.resize(
-            strip,
-            (max(1, round(strip.shape[1] * scale)), max(1, round(strip.shape[0] * scale))),
-            interpolation=cv2.INTER_LINEAR,
-        )
-
-    sw = strip.shape[1]
-    if sw < 160:
-        return None
-
     # Skip layouts that never render Mugen-style portrait investment badges (e.g. Groody grids).
     img_h, img_w = img.shape[:2]
     if img_w >= 3200 and img_h >= 4000:
         return None
 
     dmask = tmpls["dmask"]
-    si_val, si_sc = _match_investment_badge(
-        strip[:, : min(82, sw)], tmpls["si"], dmask, min_score=0.52, digit_weight=0.30
-    )
-    fn_val, fn_sc = _match_investment_badge(
-        strip[:, min(54, sw) : min(136, sw)], tmpls["furn"], dmask, min_score=0.52, digit_weight=0.50
-    )
-    en_tier, en_sc = _match_investment_badge(
-        strip[:, min(108, sw) : sw], tmpls["eng"], dmask, min_score=0.52, digit_weight=0.30
-    )
+
+    # YOLO portrait boxes on Mugen guides sometimes inflate to 155-172px when the top-left
+    # investment-score diamond or glow is included, while the bottom SI/Furn/Eng diamonds stay
+    # at ~144px portrait scale. Probe tightened bottom-anchored candidates and keep the best match.
+    candidate_boxes = [(x, y, w, bh)]
+    if w >= 148:
+        cx = x + w / 2.0
+        by = y + bh
+        for factor in (0.92, 0.86):
+            ew = max(120, round(w * factor))
+            candidate_boxes.append((int(round(cx - ew / 2.0)), int(round(by - ew)), ew, ew))
+
+    best_match = None
+    for cand in candidate_boxes:
+        cx0, cy0, cw, cbh = cand
+        y0 = max(0, int(cy0 + 0.72 * cbh))
+        y1 = min(img_h, int(cy0 + 1.28 * cbh))
+        x0 = max(0, int(cx0 - 0.18 * cw))
+        x1 = min(img_w, int(cx0 + 1.18 * cw))
+        if y1 <= y0 or x1 <= x0:
+            continue
+
+        strip = img[y0:y1, x0:x1]
+        if cw != 140:
+            scale = 140.0 / float(cw)
+            strip = cv2.resize(
+                strip,
+                (max(1, round(strip.shape[1] * scale)), max(1, round(strip.shape[0] * scale))),
+                interpolation=cv2.INTER_LINEAR,
+            )
+
+        sw = strip.shape[1]
+        if sw < 160:
+            continue
+
+        si_val, si_sc = _match_investment_badge(
+            strip[:, : min(82, sw)], tmpls["si"], dmask, min_score=0.52, digit_weight=0.30
+        )
+        fn_val, fn_sc = _match_investment_badge(
+            strip[:, min(54, sw) : min(136, sw)], tmpls["furn"], dmask, min_score=0.52, digit_weight=0.50
+        )
+        en_tier, en_sc = _match_investment_badge(
+            strip[:, min(108, sw) : sw], tmpls["eng"], dmask, min_score=0.52, digit_weight=0.30
+        )
+        total_sc = si_sc + fn_sc + en_sc
+        best_sc = max(si_sc, fn_sc, en_sc)
+        if best_match is None or total_sc > best_match[0]:
+            best_match = (total_sc, best_sc, si_val, fn_val, en_tier, cand)
+
+    if best_match is None:
+        return None
+    _, best_sc, si_val, fn_val, en_tier, best_hbox = best_match
 
     # Require at least one high-confidence badge (>= 0.73) so non-badge screenshots
     # (Groody, mcwhare, TheAFKGuys, max ~0.71) never hallucinate fake SI 0 / 12F investments.
-    best_sc = max(si_sc, fn_sc, en_sc)
     if best_sc < 0.73 or (si_val == 0 and fn_val == 0 and en_tier == 0):
         return None
 
     en_override = (
-        _extract_below_icon_engraving(img, hbox, tmpls["glyphs"], en_tier=en_tier)
+        _extract_below_icon_engraving(img, best_hbox, tmpls["glyphs"], en_tier=en_tier)
         if en_tier > 0
         else None
     )
