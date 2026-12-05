@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
@@ -51,7 +52,7 @@ interface SavedExcludedMerc {
 @Component({
   selector: 'app-lineup-recommender-page',
   standalone: true,
-  imports: [AppSelectComponent, HeroIconComponent, MatButtonModule, PetBadgeComponent, RouterLink],
+  imports: [AppSelectComponent, HeroIconComponent, MatButtonModule, MatTooltipModule, PetBadgeComponent, RouterLink],
   templateUrl: './lineup-recommender-page.component.html',
   styleUrl: './lineup-recommender-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -339,41 +340,22 @@ export class LineupRecommenderPageComponent {
     this.selectedOptionIndex.set(0);
   }
 
-  teamSubstituteHints(team: RecommendedTeam): readonly { readonly missingName: string; readonly subs: string }[] {
+  teamSubstituteHints(
+    team: RecommendedTeam,
+  ): readonly {
+    readonly missingName: string;
+    readonly subs: readonly { readonly heroName: string; readonly reason: string }[];
+  }[] {
     return team.heroes
       .filter((h) => h.status === 'missing' && h.suggestedSubstitutes.length > 0)
       .map((h) => ({
         missingName: this.heroDisplayName(h),
-        subs: h.suggestedSubstitutes.map((s) => `${s.heroName} (${s.reason})`).join(' or '),
+        subs: h.suggestedSubstitutes.map((s) => ({ heroName: s.heroName, reason: s.reason })),
       }));
   }
 
   isInferredSource(source: RecommendedHeroSlot['collectionSource']): boolean {
     return source === 'sub' || source === 'class';
-  }
-
-  teamInferredHints(team: RecommendedTeam): readonly { readonly heroName: string; readonly detail: string }[] {
-    const hints: { heroName: string; detail: string }[] = [];
-    for (const slot of team.heroes) {
-      const invInf = this.isInferredSource(slot.investmentTarget.source) && slot.investmentTarget.inv !== null;
-      const colInf = this.isInferredSource(slot.collectionSource) && slot.collectionAssignment.status !== 'none';
-      if (!invInf && !colInf) continue;
-
-      const invSrc = slot.investmentTarget.sourceDetail ?? 'similar heroes';
-      const colSrc = slot.collectionSourceDetail ?? 'similar heroes';
-      let detail: string;
-      if (invInf && colInf) {
-        detail = invSrc === colSrc
-          ? `investment & collection inferred from ${colSrc}`
-          : `investment inferred from ${invSrc}; collection from ${colSrc}`;
-      } else if (invInf) {
-        detail = `investment inferred from ${invSrc}`;
-      } else {
-        detail = `collection inferred from ${colSrc}`;
-      }
-      hints.push({ heroName: this.heroDisplayName(slot), detail });
-    }
-    return hints;
   }
 
   private readExcludedMercs(): readonly SavedExcludedMerc[] {
@@ -459,6 +441,11 @@ export class LineupRecommenderPageComponent {
       parts.push('Recommended mercenary');
     } else if (slot.status === 'missing') {
       parts.push('Not in your roster');
+      if (slot.suggestedSubstitutes.length > 0) {
+        parts.push(
+          `Subs: ${slot.suggestedSubstitutes.map((s) => `${s.heroName} (${s.reason})`).join(', ')}`,
+        );
+      }
     } else if (slot.status === 'under') {
       const ownedInv = slot.ownedEntry?.inv || '';
       const bp = slot.missingBreakpoints.length ? ` [missing ${slot.missingBreakpoints.join(', ')}]` : '';

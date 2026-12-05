@@ -185,7 +185,8 @@
                 <button
                   type="button"
                   class="skip-merc-btn"
-                  [title]="'Exclude ' + merc.heroName + ' from mercenary recommendations'"
+                  [matTooltip]="'Exclude ' + merc.heroName + ' from mercenary recommendations'"
+                  [matTooltipShowDelay]="150"
                   (click)="excludeMercHero(merc.heroId)"
                 >Can't merc</button>
               </div>
@@ -253,7 +254,7 @@
                   @if (rec.modeSlug === 'cursed-realm' && team.formation.damage) {
                     <span class="metric">{{ formatDamage(team.formation.damage) }}</span>
                   }
-                  <a class="source-link" [routerLink]="['/lineup', team.sourceSubmission.id]" [title]="'Representative submission #' + team.sourceSubmission.id + ' (modeled from ' + countLabel(team.sourceCount, 'submission') + ')'">
+                  <a class="source-link" [routerLink]="['/lineup', team.sourceSubmission.id]" [matTooltip]="'Representative submission #' + team.sourceSubmission.id + ' (modeled from ' + countLabel(team.sourceCount, 'submission') + ')'" [matTooltipShowDelay]="150">
                     @if (team.sourceCount > 1) {
                       {{ countLabel(team.sourceCount, 'lineup') }} · #{{ team.sourceSubmission.id }}
                     } @else {
@@ -274,7 +275,8 @@
                         [class.under]="slot.status === 'under'"
                         [class.missing]="slot.status === 'missing'"
                         [style.--hero-faction-color]="heroFactionColor(slot)"
-                        [attr.title]="heroTooltip(slot)"
+                        [matTooltip]="heroTooltip(slot)"
+                        [matTooltipShowDelay]="150"
                       >
                         <span class="hero-portrait">
                           <app-hero-icon
@@ -285,10 +287,10 @@
                             [investment]="slot.pick.inv"
                           />
                           @if (team.formation.spHeroId === slot.pick.hid) {
-                            <i class="sp-tag" title="SP skill enabled">SP</i>
+                            <i class="sp-tag" matTooltip="SP skill enabled" [matTooltipShowDelay]="150">SP</i>
                           }
                           @if (slot.isMerc) {
-                            <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" title="Recommended mercenary">merc</i>
+                            <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" matTooltip="Recommended mercenary" [matTooltipShowDelay]="150">merc</i>
                           }
                         </span>
 
@@ -299,7 +301,8 @@
                             class="collection-assignment"
                             [class]="ca.status"
                             [class.inferred]="inferredCol"
-                            [attr.title]="collectionTooltip(slot)"
+                            [matTooltip]="collectionTooltip(slot)"
+                            [matTooltipShowDelay]="150"
                           >
                             <span class="collection-tag">
                               @if (collectionIcon(ca); as iconUrl) {
@@ -326,13 +329,12 @@
               </div>
 
               @if (team.formation.beast) {
-                <div class="beast-row" [attr.title]="petTitle(team)">
+                <div class="beast-row" [matTooltip]="petTitle(team)" [matTooltipShowDelay]="150">
                   <app-pet-badge
                     [name]="team.formation.beast"
                     [imageUrl]="team.formation.petIconUrl ?? null"
                     [level]="team.formation.petLevel"
                     [tone]="petTone(team.formation.beast)"
-                    [title]="petTitle(team)"
                   />
                   @if (team.missingPet) {
                     <span class="pet-status short">Missing</span>
@@ -346,16 +348,12 @@
               @if (subHints.length > 0) {
                 <div class="sub-hints">
                   @for (hint of subHints; track hint.missingName) {
-                    <p class="sub-hint">Sub for <strong>{{ hint.missingName }}</strong>: {{ hint.subs }}</p>
-                  }
-                </div>
-              }
-
-              @let inferredHints = teamInferredHints(team);
-              @if (inferredHints.length > 0) {
-                <div class="inferred-hints">
-                  @for (hint of inferredHints; track hint.heroName) {
-                    <p class="inferred-hint"><strong>{{ hint.heroName }}</strong>: {{ hint.detail }} <span class="inferred-note">(not in guide)</span></p>
+                    <p class="sub-hint">
+                      Sub for <strong>{{ hint.missingName }}</strong>:
+                      @for (sub of hint.subs; track sub.heroName; let last = $last) {
+                        <span class="tip-underline" [matTooltip]="sub.reason" [matTooltipShowDelay]="150">{{ sub.heroName }}</span>@if (!last) { or }
+                      }
+                    </p>
                   }
                 </div>
               }

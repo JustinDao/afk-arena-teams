@@ -337,3 +337,39 @@ select {
     justify-content: space-between;
   }
 }
+
+.mat-mdc-tooltip .mdc-tooltip__surface {
+  background-color: var(--app-board) !important;
+  color: var(--app-ink) !important;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm) !important;
+  font-family: var(--mat-sys-body-small-font), system-ui, sans-serif !important;
+  font-size: 0.78rem !important;
+  line-height: 1.4 !important;
+  padding: 6px 10px !important;
+  max-width: 300px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.tip-underline {
+  text-decoration: underline dotted color-mix(in srgb, var(--app-muted) 75%, transparent);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--app-line);
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+}

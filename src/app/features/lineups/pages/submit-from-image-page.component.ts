@@ -1,6 +1,7 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnDestroy, signal, viewChild, ViewEncapsulation } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../core/hero-icons/hero-icon.component';
@@ -274,6 +275,7 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
     HeroIconComponent,
     HeroInvestmentEditorComponent,
     MatButtonModule,
+    MatTooltipModule,
     RouterLink,
   ],
   styleUrls: ['./roster/roster-page.component.scss'],
@@ -487,8 +489,13 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
               </label>
             </div>
 
-            <div>
-              <p class="muted">Click a position to add a hero or edit its investment{{ currentModeConfig().collectionsEnabled ? ' and collection' : '' }}.{{ currentModeConfig().allowPartialFormations ? ' Rounds may be omitted or partially filled.' : '' }}</p>
+            <div class="board-header-tip">
+              <span
+                class="info-tip"
+                [matTooltip]="'Click a position to add a hero or edit its investment' + (currentModeConfig().collectionsEnabled ? ' and collection' : '') + '.' + (currentModeConfig().allowPartialFormations ? ' Rounds may be omitted or partially filled.' : '')"
+                [matTooltipShowDelay]="150"
+                aria-label="Formation editing help"
+              >i</span>
             </div>
 
             <app-formation-board
@@ -543,8 +550,15 @@ const SAMPLE_GUIDE_OPTIONS: readonly SampleGuideOption[] = [
               <section class="substitutes-box" aria-label="Substitute teams for this round">
                 <div class="sub-head">
                   <div>
-                    <h4>Substitute / alternative teams for {{ form.label }} ({{ form.substituteTeams.length }})</h4>
-                    <p class="muted">Select any decoded substitute team from the guide to replace this round’s 5 heroes and pet.</p>
+                    <h4>
+                      Substitute / alternative teams for {{ form.label }} ({{ form.substituteTeams.length }})
+                      <span
+                        class="info-tip"
+                        matTooltip="Select any decoded substitute team from the guide to replace this round’s 5 heroes and pet."
+                        [matTooltipShowDelay]="150"
+                        aria-label="Substitute teams help"
+                      >i</span>
+                    </h4>
                   </div>
                   <div class="sub-controls">
                     <app-select

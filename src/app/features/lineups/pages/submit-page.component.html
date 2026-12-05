@@ -63,10 +63,13 @@
       </div>
       }
 
-      <div>
-        <p class="muted">Click a position to add a hero or edit its investment{{ modeFor(draft.mode).collectionsEnabled
-          ? ' and collection' : '' }}.{{ modeFor(draft.mode).allowPartialFormations
-          ? ' Rounds may be omitted or partially filled.' : '' }}</p>
+      <div class="board-header-tip">
+        <span
+          class="info-tip"
+          [matTooltip]="'Click a position to add a hero or edit its investment' + (modeFor(draft.mode).collectionsEnabled ? ' and collection' : '') + '.' + (modeFor(draft.mode).allowPartialFormations ? ' Rounds may be omitted or partially filled.' : '')"
+          [matTooltipShowDelay]="150"
+          aria-label="Formation editing help"
+        >i</span>
       </div>
 
       <app-formation-board
