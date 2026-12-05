@@ -485,4 +485,107 @@ describe('recommendLineupForMode', () => {
     expect(missingSlot.suggestedSubstitutes[0].heroId).toBe(6);
     expect(missingSlot.suggestedSubstitutes[0].overlapCount).toBe(4);
   });
+
+  it('infers substitutes via 1-for-1 hero swaps across other comps before falling back to 2/4 core (and never uses class-only fill)', () => {
+    const customNcMode: ModeConfig = {
+      ...ncMode,
+      targetFormations: {
+        'Soulchain Knight': [{ key: 'boss-1', label: 'Boss 1' }],
+      },
+    };
+
+    const targetSub: Submission = {
+      id: 601,
+      mode: 'nightmare-corridor',
+      target: 'Soulchain Knight',
+      up: 30,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'alice',
+      heroLevel: null,
+      // Missing hero 30; teammates are 1, 2, 3, 4 (no direct 3-4/4 overlap in DB).
+      forms: [makeFormation('boss-1', 'Boss 1', [1, 2, 3, 4, 30], 1, 18, 12)],
+    };
+
+    // Unrelated 5-hero comp pair in the same mode that directly swaps hero 30 <-> hero 7.
+    const swapPairA: Submission = {
+      id: 602,
+      mode: 'nightmare-corridor',
+      target: 'Infernal Overlord',
+      up: 10,
+      days: 2,
+      result: {},
+      notes: '',
+      by: 'bob',
+      heroLevel: null,
+      forms: [makeFormation('boss-2', 'Boss 2', [10, 11, 12, 13, 30], 1, 18, 14)],
+    };
+    const swapPairB: Submission = {
+      id: 603,
+      mode: 'nightmare-corridor',
+      target: 'Infernal Overlord',
+      up: 10,
+      days: 2,
+      result: {},
+      notes: '',
+      by: 'carol',
+      heroLevel: null,
+      forms: [makeFormation('boss-2', 'Boss 2', [10, 11, 12, 13, 7], 1, 18, 15)],
+    };
+
+    const roster: Record<string, RosterEntry> = {};
+    for (const id of [1, 2, 3, 4, 7]) {
+      roster[id] = { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 };
+    }
+
+    const fromSwap = recommendLineupForMode({
+      mode: customNcMode,
+      target: 'Soulchain Knight',
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: [targetSub, swapPairA, swapPairB],
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+    });
+
+    const swapSlot = fromSwap.teams[0].heroes.find((h) => h.status === 'missing')!;
+    expect(swapSlot.suggestedSubstitutes.length).toBe(1);
+    expect(swapSlot.suggestedSubstitutes[0].heroId).toBe(7);
+    expect(swapSlot.suggestedSubstitutes[0].reason).toBe('common swap · 1×');
+
+    // Without any swap pair, fall back to 2/4 core overlap (and NOT a class-only guess).
+    const duoOverlapSub: Submission = {
+      id: 604,
+      mode: 'nightmare-corridor',
+      target: 'Infernal Overlord',
+      up: 12,
+      days: 2,
+      result: {},
+      notes: '',
+      by: 'dave',
+      heroLevel: null,
+      forms: [makeFormation('boss-1', 'Boss 1', [1, 2, 10, 11, 7], 1, 18, 16)],
+    };
+    const fromDuo = recommendLineupForMode({
+      mode: customNcMode,
+      target: 'Soulchain Knight',
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: [targetSub, duoOverlapSub],
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+    });
+    const duoSlot = fromDuo.teams[0].heroes.find((h) => h.status === 'missing')!;
+    expect(duoSlot.suggestedSubstitutes.length).toBe(1);
+    expect(duoSlot.suggestedSubstitutes[0].heroId).toBe(7);
+    expect(duoSlot.suggestedSubstitutes[0].overlapCount).toBe(2);
+    expect(duoSlot.suggestedSubstitutes[0].reason).toBe('2/4 core');
+  });
 });

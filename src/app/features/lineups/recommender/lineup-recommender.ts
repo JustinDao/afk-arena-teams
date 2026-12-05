@@ -794,11 +794,72 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
   // Precompute all hero IDs used across the chosen lineup (to avoid suggesting already-used heroes as subs).
   const usedInLineup = new Set<number>(chosenCandidates.flatMap((c) => c.heroIds));
 
-  // Build pool of all formations for this mode (primary + substitute) for 4-core substitute inference.
+  // Build pool of all formations for this mode (primary + substitute) for core-overlap substitute inference.
   const modeFormations = submissions
     .filter((s) => s.mode === mode.slug)
     .flatMap((s) => [...s.forms, ...(s.substituteForms ?? [])].map((f) => ({ sub: s, form: f })))
     .filter(({ form }) => form.heroes.length >= 4);
+
+  // Precompute 1-for-1 hero-swap graph across all 5-hero formations (pairs sharing 4 identical teammates).
+  // Same-mode swaps are weighted higher than cross-mode swaps.
+  const core4ByMode = new Map<string, Map<string, Map<number, number>>>();
+  for (const sub of submissions) {
+    let modeCores = core4ByMode.get(sub.mode);
+    if (!modeCores) {
+      modeCores = new Map();
+      core4ByMode.set(sub.mode, modeCores);
+    }
+    for (const form of [...sub.forms, ...(sub.substituteForms ?? [])]) {
+      const uniqueIds = [...new Set(form.heroes.map((h) => h.hid))];
+      if (uniqueIds.length !== 5) continue;
+      uniqueIds.sort((a, b) => a - b);
+      for (let skip = 0; skip < 5; skip += 1) {
+        const key = uniqueIds.filter((_, idx) => idx !== skip).join(',');
+        let fifths = modeCores.get(key);
+        if (!fifths) {
+          fifths = new Map();
+          modeCores.set(key, fifths);
+        }
+        const fifthId = uniqueIds[skip];
+        fifths.set(fifthId, (fifths.get(fifthId) ?? 0) + 1);
+      }
+    }
+  }
+
+  const swapGraph = new Map<number, Map<number, { score: number; sameModeCount: number; totalCount: number }>>();
+  for (const [subMode, modeCores] of core4ByMode.entries()) {
+    const isSameMode = subMode === mode.slug;
+    const modeWeight = isSameMode ? 3.0 : 1.0;
+    for (const fifths of modeCores.values()) {
+      if (fifths.size < 2) continue;
+      const entries = [...fifths.entries()];
+      for (let i = 0; i < entries.length; i += 1) {
+        const [hA, cA] = entries[i];
+        let mapA = swapGraph.get(hA);
+        if (!mapA) {
+          mapA = new Map();
+          swapGraph.set(hA, mapA);
+        }
+        for (let j = 0; j < entries.length; j += 1) {
+          if (i === j) continue;
+          const [hB, cB] = entries[j];
+          const pairCount = Math.min(cA, cB);
+          const prev = mapA.get(hB);
+          if (!prev) {
+            mapA.set(hB, {
+              score: pairCount * modeWeight,
+              sameModeCount: isSameMode ? pairCount : 0,
+              totalCount: pairCount,
+            });
+          } else {
+            prev.score += pairCount * modeWeight;
+            if (isSameMode) prev.sameModeCount += pairCount;
+            prev.totalCount += pairCount;
+          }
+        }
+      }
+    }
+  }
 
   const inferSubstitutesForMissingHero = (
     teamHeroIds: readonly number[],
@@ -809,6 +870,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     if (coreOthers.size < 3) return [];
 
     const scoreBySubHero = new Map<number, { score: number; bestOverlap: number }>();
+    const scoreByDuoSubHero = new Map<number, { score: number; bestOverlap: number }>();
 
     for (const { sub, form } of modeFormations) {
       const fIds = form.heroes.map((h) => h.hid);
@@ -817,11 +879,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       for (const id of fIds) {
         if (coreOthers.has(id)) overlap += 1;
       }
-      if (overlap < 3) continue;
+      if (overlap < 2) continue;
 
       const sameTargetBonus = sub.target === target ? 2.5 : 1.0;
       const sameSlotBonus = (form.parentSlotKey ?? form.key) === slotKey ? 2.0 : 1.0;
-      const baseWeight = (overlap === 4 ? 10 : 3) * sameTargetBonus * sameSlotBonus * (1 + Math.log1p(Math.max(0, sub.up)));
+      const overlapWeight = overlap === 4 ? 10 : overlap === 3 ? 3 : 1;
+      const baseWeight = overlapWeight * sameTargetBonus * sameSlotBonus * (1 + Math.log1p(Math.max(0, sub.up)));
+      const bucket = overlap >= 3 ? scoreBySubHero : scoreByDuoSubHero;
 
       for (const candidateId of fIds) {
         if (coreOthers.has(candidateId)) continue;
@@ -829,11 +893,11 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         if (!roster[candidateId]) continue;
         if (uniqueAcross && usedInLineup.has(candidateId)) continue;
 
-        const prev = scoreBySubHero.get(candidateId);
+        const prev = bucket.get(candidateId);
         if (!prev) {
-          scoreBySubHero.set(candidateId, { score: baseWeight, bestOverlap: overlap });
+          bucket.set(candidateId, { score: baseWeight, bestOverlap: overlap });
         } else {
-          scoreBySubHero.set(candidateId, {
+          bucket.set(candidateId, {
             score: prev.score + baseWeight,
             bestOverlap: Math.max(prev.bestOverlap, overlap),
           });
@@ -841,6 +905,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       }
     }
 
+    // Tier 1: 4/4 or 3/4 core teammate overlap in this mode.
     const fromCore = [...scoreBySubHero.entries()]
       .sort((a, b) => b[1].bestOverlap - a[1].bestOverlap || b[1].score - a[1].score)
       .slice(0, 2)
@@ -853,33 +918,39 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
 
     if (fromCore.length > 0) return fromCore;
 
-    // Tier 2 fallback: owned, unused heroes of the same class used on this same boss/slot.
-    const missingClass = heroById.get(missingHeroId)?.class ?? null;
-    const bossSubScores = new Map<number, number>();
-    for (const { sub, form } of modeFormations) {
-      const matchesSlot = (form.parentSlotKey ?? form.key) === slotKey
-        || (isVariableMode && sub.target === target);
-      if (!matchesSlot) continue;
-      const w = (sub.target === target ? 2 : 1) * (1 + Math.log1p(Math.max(0, sub.up)));
-      for (const pick of form.heroes) {
-        const cid = pick.hid;
-        if (cid === missingHeroId || coreOthers.has(cid)) continue;
-        if (!roster[cid]) continue;
-        if (uniqueAcross && usedInLineup.has(cid)) continue;
-        const candClass = heroById.get(cid)?.class ?? null;
-        if (missingClass && candClass && candClass !== missingClass) continue;
-        bossSubScores.set(cid, (bossSubScores.get(cid) ?? 0) + w);
-      }
+    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other 5-hero comps.
+    const swaps = swapGraph.get(missingHeroId);
+    if (swaps && swaps.size > 0) {
+      const fromSwaps = [...swaps.entries()]
+        .filter(([candidateId]) => {
+          if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
+          if (!roster[candidateId]) return false;
+          if (uniqueAcross && usedInLineup.has(candidateId)) return false;
+          return true;
+        })
+        .sort((a, b) => b[1].score - a[1].score || b[1].totalCount - a[1].totalCount)
+        .slice(0, 2)
+        .map(([heroId, info]) => ({
+          heroId,
+          heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
+          overlapCount: 0,
+          reason:
+            info.sameModeCount > 0
+              ? `common swap · ${info.sameModeCount}×`
+              : `cross-mode swap · ${info.totalCount}×`,
+        }));
+      if (fromSwaps.length > 0) return fromSwaps;
     }
 
-    return [...bossSubScores.entries()]
-      .sort((a, b) => b[1] - a[1])
+    // Tier 3: 2/4 core teammate overlap in this mode (no class-only fallback).
+    return [...scoreByDuoSubHero.entries()]
+      .sort((a, b) => b[1].score - a[1].score)
       .slice(0, 2)
-      .map(([heroId]) => ({
+      .map(([heroId, info]) => ({
         heroId,
         heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-        overlapCount: 0,
-        reason: missingClass ? `same boss · ${missingClass}` : 'same boss',
+        overlapCount: info.bestOverlap,
+        reason: '2/4 core',
       }));
   };
 
