@@ -414,6 +414,20 @@ export class LineupRecommenderPageComponent {
     return slot.pick.name ?? this.heroNameById().get(slot.pick.hid) ?? `Hero #${slot.pick.hid}`;
   }
 
+  heroDisplayAscension(slot: RecommendedHeroSlot) {
+    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry?.ascension) {
+      return slot.ownedEntry.ascension;
+    }
+    return slot.pick.ascension;
+  }
+
+  heroDisplayInvestment(slot: RecommendedHeroSlot) {
+    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry?.inv) {
+      return slot.ownedEntry.inv;
+    }
+    return slot.pick.inv;
+  }
+
   heroFactionColor(slot: RecommendedHeroSlot): string {
     const faction = slot.pick.faction ?? this.heroIcons.factionFor(this.heroDisplayName(slot));
     return rosterFilterColor('faction', faction ?? '');
@@ -451,7 +465,8 @@ export class LineupRecommenderPageComponent {
       const bp = slot.missingBreakpoints.length ? ` [missing ${slot.missingBreakpoints.join(', ')}]` : '';
       parts.push((ownedInv ? `Yours: ${ownedInv}` : 'Under target') + bp);
     } else {
-      parts.push('Ready in your roster');
+      const ownedInv = slot.ownedEntry?.inv || '';
+      parts.push(ownedInv && ownedInv !== reqInv ? `Yours: ${ownedInv}` : 'Ready in your roster');
     }
     return parts.join(' · ');
   }

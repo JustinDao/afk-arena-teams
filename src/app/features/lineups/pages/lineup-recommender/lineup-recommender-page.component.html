@@ -280,8 +280,8 @@
                             [name]="heroDisplayName(slot)"
                             [imageUrl]="slot.pick.iconUrl ?? null"
                             size="large"
-                            [ascension]="slot.pick.ascension"
-                            [investment]="slot.pick.inv"
+                            [ascension]="heroDisplayAscension(slot)"
+                            [investment]="heroDisplayInvestment(slot)"
                           />
                           @if (team.formation.spHeroId === slot.pick.hid) {
                             <i class="sp-tag" appTooltip="SP skill enabled">SP</i>
