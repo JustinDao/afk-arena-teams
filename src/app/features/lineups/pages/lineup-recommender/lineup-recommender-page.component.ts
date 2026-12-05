@@ -13,16 +13,19 @@ import {
   collectionNodeLabel,
 } from '../../collection-catalog';
 import { PetBadgeComponent } from '../../components/pet-badge/pet-badge.component';
+import { parseInvestment } from '../../investment';
 import { formatDamage, formatInvestment, formatKillTime } from '../../lineup-display';
 import { PETS } from '../../lineup-data';
 import { LineupViewPreferencesService } from '../../lineup-view-preferences.service';
 import { LineupsStore } from '../../lineups.store';
 import {
+  AscensionRank,
   CollectionInventoryItem,
   CollectionNode,
   CollectionSnapshot,
   displayHeroName,
   FORMATION_LAYOUT,
+  Investment,
   ModeConfig,
   PetKind,
 } from '../../models';
@@ -414,16 +417,25 @@ export class LineupRecommenderPageComponent {
     return slot.pick.name ?? this.heroNameById().get(slot.pick.hid) ?? `Hero #${slot.pick.hid}`;
   }
 
-  heroDisplayAscension(slot: RecommendedHeroSlot) {
-    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry?.ascension) {
-      return slot.ownedEntry.ascension;
+  heroDisplayAscension(slot: RecommendedHeroSlot): AscensionRank | null {
+    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry) {
+      if (slot.ownedEntry.ascension) return slot.ownedEntry.ascension;
+      const ownedInv = this.heroDisplayInvestment(slot);
+      if ((ownedInv?.eng ?? 0) > 0) return 'ascended_1';
+      if ((ownedInv?.furn ?? 0) > 0) return 'ascended';
     }
     return slot.pick.ascension;
   }
 
-  heroDisplayInvestment(slot: RecommendedHeroSlot) {
-    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry?.inv) {
-      return slot.ownedEntry.inv;
+  heroDisplayInvestment(slot: RecommendedHeroSlot): Investment | null {
+    if (slot.status === 'ok' && !slot.isMerc && slot.ownedEntry) {
+      const parsed = parseInvestment(slot.ownedEntry.inv);
+      const si = slot.ownedEntry.si ?? parsed?.si ?? null;
+      const furn = slot.ownedEntry.furn ?? parsed?.furn ?? null;
+      const eng = slot.ownedEntry.eng ?? parsed?.eng ?? null;
+      if (si !== null || furn !== null || eng !== null) {
+        return { si, furn, eng };
+      }
     }
     return slot.pick.inv;
   }
