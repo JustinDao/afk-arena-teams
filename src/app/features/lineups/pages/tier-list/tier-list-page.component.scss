@@ -38,40 +38,8 @@
   color: var(--app-muted);
 }
 
-.cache-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  background: color-mix(in srgb, #30a46c 18%, transparent);
-  color: #46c989;
-  border: 1px solid color-mix(in srgb, #30a46c 35%, transparent);
-}
-
-.cache-pill--cached {
-  background: color-mix(in srgb, var(--app-primary) 16%, transparent);
-  color: var(--app-primary);
-  border-color: color-mix(in srgb, var(--app-primary) 32%, transparent);
-}
-
-.refresh-btn {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--app-radius-sm);
-  border: 1px solid var(--app-line);
-  background: var(--app-panel);
-  color: var(--app-ink);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
-}
-
-.refresh-btn:hover {
-  background: var(--app-panel-variant);
-  border-color: var(--app-primary);
+.tier-header__updated {
+  color: var(--app-muted);
 }
 
 /* Controls */
@@ -195,6 +163,28 @@
   background: var(--app-panel);
   border: 1px solid var(--app-line);
   border-radius: var(--app-radius);
+}
+
+.tier-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.tier-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--app-primary) 28%, transparent);
+  border-top-color: var(--app-primary);
+  animation: tier-spin 0.75s linear infinite;
+}
+
+@keyframes tier-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Reddit-style Tier Board */

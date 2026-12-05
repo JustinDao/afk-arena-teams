@@ -73,7 +73,19 @@ export class TierListPageComponent {
 
   readonly data = this.tierService.data;
   readonly loading = this.tierService.loading;
-  readonly isFromCache = this.tierService.isFromCache;
+  readonly updatedAt = this.tierService.updatedAt;
+
+  readonly formattedUpdatedOn = computed(() => {
+    const raw = this.updatedAt();
+    if (!raw) return '';
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  });
 
   readonly filteredHeroes = computed((): readonly HeroTierEntry[] => {
     const all = this.data()?.heroes ?? [];
@@ -235,9 +247,5 @@ export class TierListPageComponent {
 
   isHighInvest(hero: HeroTierEntry): boolean {
     return (hero.recInvestment?.si ?? 0) >= 40;
-  }
-
-  recalculate(): void {
-    this.tierService.refresh();
   }
 }

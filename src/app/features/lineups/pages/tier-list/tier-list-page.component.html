@@ -6,20 +6,12 @@
         @if (metaSummary()) {
           <p class="tier-header__meta">
             <span>{{ metaSummary() }}</span>
-            <span class="cache-pill" [class.cache-pill--cached]="isFromCache()">
-              {{ isFromCache() ? 'Cached' : 'Live' }}
-            </span>
+            @if (formattedUpdatedOn(); as updatedOn) {
+              <span class="tier-header__updated">· Last updated on {{ updatedOn }}</span>
+            }
           </p>
         }
       </div>
-      <button
-        type="button"
-        class="refresh-btn"
-        (click)="recalculate()"
-        [appTooltip]="'Recalculate tier list from current submissions and refresh cache'"
-      >
-        Recalculate
-      </button>
     </div>
 
     <div class="tier-controls">
@@ -141,7 +133,10 @@
     </div>
 
     @if (loading()) {
-      <div class="tier-empty" role="status">Calculating meta tier list from community submissions...</div>
+      <div class="tier-empty tier-loading" role="status" aria-live="polite">
+        <span class="tier-spinner" aria-hidden="true"></span>
+        <span>Calculating meta tier list from community submissions...</span>
+      </div>
     } @else if (!data()) {
       <div class="tier-empty" role="status">No lineup data available yet.</div>
     } @else {
