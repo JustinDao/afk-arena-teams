@@ -3698,6 +3698,8 @@ def _detect_guide_layout_kind(img):
     text = " ".join(r[1] for r in (res or [])).upper()
     if "HUNTING" in text or "CONTRACT" in text or "NO EARRINGS" in text:
         return "hfc", text
+    if "TEMPORAL" in text or "RIFT" in text:
+        return "temporal_rift", text
     if (
         W >= 2400
         and H >= 3000
@@ -3709,8 +3711,6 @@ def _detect_guide_layout_kind(img):
         )
     ):
         return "rakudayyy_ts_rows", text
-    if "TEMPORAL" in text or "RIFT" in text:
-        return "temporal_rift", text
     if "ABEX" in text or "AB&X" in text:
         return "abex_grid", text
     if (
@@ -4073,11 +4073,20 @@ def _attach_temporal_rift_pets(img, model, solved_teams, matcher, type_tensors, 
                 [round(b[0]), round(b[1] + y0), round(b[2] - b[0]), round(b[3] - b[1])]
                 for b in res.boxes.xyxy.cpu().tolist()
             ]
-            # Primary row of left sub-grid sits around y = hy - 150 .. hy - 20; pets sit at x >= 760
-            row_cands = [b for b in raw if 85 <= b[2] <= 125 and 85 <= b[3] <= 125 and (hy - 165) <= b[1] <= (hy - 15)]
-            pet_boxes = sorted([b for b in row_cands if b[0] >= 760], key=lambda b: b[0])
+            # Primary row of left sub-grid sits around y = hy - 125 .. hy + 15; pets sit at x >= 760.
+            # Anchor pet y to the left-panel hero row (x < 750) so title-banner Seal icons (at hy - 160) are never picked.
+            hero_row = [b for b in raw if 75 <= b[2] <= 130 and 75 <= b[3] <= 130 and b[0] < 750 and (hy - 125) <= b[1] <= (hy + 20)]
+            if hero_row:
+                # Topmost hero row of this team (primary row, above any sub-rows)
+                min_hy = min(b[1] for b in hero_row)
+                prim_heroes = [b for b in hero_row if abs(b[1] - min_hy) <= 28]
+                anchor_y = float(np.median([b[1] for b in prim_heroes]))
+                row_cands = [b for b in raw if 80 <= b[2] <= 130 and 80 <= b[3] <= 130 and abs(b[1] - anchor_y) <= 32]
+            else:
+                row_cands = [b for b in raw if 85 <= b[2] <= 125 and 85 <= b[3] <= 125 and (hy - 120) <= b[1] <= (hy + 15)]
+            pet_boxes = sorted([b for b in row_cands if b[0] >= 780], key=lambda b: b[0])
         if not pet_boxes:
-            pet_boxes = [[792, max(0, round(hy - 105)), 108, 106]]
+            pet_boxes = [[792, max(0, round(hy - 50)), 108, 106]]
 
         matched = []
         for pb in pet_boxes[:2]:
@@ -5204,6 +5213,27 @@ def detect_and_assemble_teams_for_image(
                 hero_bands.append([b])
             else:
                 hero_bands[-1].append(b)
+        # For temporal_rift, recover any team whose dark portraits (e.g. Velufira/Dracula) dropped below hero_min_w
+        # by synthesizing hero boxes directly above any unmatched 5-collection band (y_coll - 220).
+        if guide_kind == "temporal_rift":
+            coll_only = sorted([b for b, _ in norm if 85 <= b[2] <= 118], key=lambda b: b[1])
+            c_bands = []
+            for b in coll_only:
+                if not c_bands or abs(b[1] - np.mean([x[1] for x in c_bands[-1]])) > 180:
+                    c_bands.append([b])
+                else:
+                    c_bands[-1].append(b)
+            for cb in c_bands:
+                if len(cb) < 4:
+                    continue
+                cy_med = float(np.median([b[1] for b in cb]))
+                if any(abs((float(np.median([h[1] for h in hb])) + 220) - cy_med) < 140 for hb in hero_bands):
+                    continue
+                cb_sorted = sorted(cb, key=lambda b: b[0])[:5]
+                synth_h = [[max(0, b[0] - 25), max(0, b[1] - 245), 140, 140] for b in cb_sorted]
+                hero_bands.append(synth_h)
+                norm.extend((hb, 0.99) for hb in synth_h)
+            hero_bands.sort(key=lambda hb: float(np.median([b[1] for b in hb])))
         teams_geom = []
         for h_band in hero_bands:
             h_y_med = float(np.median([b[1] for b in h_band]))
@@ -5727,7 +5757,7 @@ def _resolve_duplicates_and_flag_confidence(solved_teams, hero_meta):
                 h["low_confidence_reason"] = "; ".join(reasons)
 
         # 3. Team-level structural & pet SUS checks (missing hero, duplicate hero, missing/rare pet).
-        for t in group:
+        for t in set_teams:
             valid_heroes = [h for h in (t.get("heroes") or []) if h.get("id") is not None]
             if len(valid_heroes) < 5:
                 t["hero_warning"] = f"missing hero ({len(valid_heroes)}/5 detected) — verify lineup"
