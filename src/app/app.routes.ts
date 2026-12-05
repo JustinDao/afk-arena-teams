@@ -79,6 +79,13 @@ export const APP_ROUTES: Routes = [
     redirectTo: 'recommendations/investments',
   },
   {
+    path: 'tier-list',
+    loadComponent: () =>
+      import('./features/lineups/pages/tier-list/tier-list-page.component').then(
+        (m) => m.TierListPageComponent,
+      ),
+  },
+  {
     path: 'recommendations',
     loadComponent: () =>
       import('./features/lineups/pages/recommender-v2/recommender-v2-page.component').then(

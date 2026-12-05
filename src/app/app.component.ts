@@ -166,6 +166,7 @@ export class AppComponent {
   private isStandalonePage(path: string): boolean {
     return path.startsWith('roster')
       || path.startsWith('recommendations')
+      || path.startsWith('tier-list')
       || path.startsWith('lineup-recommender')
       || path.startsWith('recommender-v2');
   }
