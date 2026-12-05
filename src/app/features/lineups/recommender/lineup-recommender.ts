@@ -826,10 +826,26 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     }
   }
 
-  const swapGraph = new Map<number, Map<number, { score: number; sameModeCount: number; totalCount: number }>>();
+  const shortModeLabel = (slug: string): string => {
+    switch (slug) {
+      case 'cursed-realm': return 'CR';
+      case 'nightmare-corridor': return 'NC';
+      case 'treasure-scramble': return 'TS';
+      case 'temporal-rift': return 'TR';
+      case 'hunting-fields': return 'HFC';
+      case 'abyssal-expedition': return 'ABEX';
+      default: return slug.toUpperCase();
+    }
+  };
+
+  const swapGraph = new Map<
+    number,
+    Map<number, { score: number; sameModeCount: number; totalCount: number; modes: Set<string> }>
+  >();
   for (const [subMode, modeCores] of core4ByMode.entries()) {
     const isSameMode = subMode === mode.slug;
     const modeWeight = isSameMode ? 3.0 : 1.0;
+    const modeTag = shortModeLabel(subMode);
     for (const fifths of modeCores.values()) {
       if (fifths.size < 2) continue;
       const entries = [...fifths.entries()];
@@ -850,11 +866,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
               score: pairCount * modeWeight,
               sameModeCount: isSameMode ? pairCount : 0,
               totalCount: pairCount,
+              modes: new Set([modeTag]),
             });
           } else {
             prev.score += pairCount * modeWeight;
             if (isSameMode) prev.sameModeCount += pairCount;
             prev.totalCount += pairCount;
+            prev.modes.add(modeTag);
           }
         }
       }
@@ -906,6 +924,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     }
 
     // Tier 1: 4/4 or 3/4 core teammate overlap in this mode.
+    const curModeTag = shortModeLabel(mode.slug);
     const fromCore = [...scoreBySubHero.entries()]
       .sort((a, b) => b[1].bestOverlap - a[1].bestOverlap || b[1].score - a[1].score)
       .slice(0, 2)
@@ -913,7 +932,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         heroId,
         heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
         overlapCount: info.bestOverlap,
-        reason: `${info.bestOverlap}/4 core`,
+        reason: `${curModeTag} · ${info.bestOverlap}/4 same`,
       }));
 
     if (fromCore.length > 0) return fromCore;
@@ -930,15 +949,18 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         })
         .sort((a, b) => b[1].score - a[1].score || b[1].totalCount - a[1].totalCount)
         .slice(0, 2)
-        .map(([heroId, info]) => ({
-          heroId,
-          heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-          overlapCount: 0,
-          reason:
-            info.sameModeCount > 0
-              ? `common swap · ${info.sameModeCount}×`
-              : `cross-mode swap · ${info.totalCount}×`,
-        }));
+        .map(([heroId, info]) => {
+          const modeList = [...info.modes]
+            .sort((a, b) => (a === curModeTag ? -1 : b === curModeTag ? 1 : a.localeCompare(b)))
+            .slice(0, 2)
+            .join('/');
+          return {
+            heroId,
+            heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
+            overlapCount: 0,
+            reason: `swapped in ${modeList}`,
+          };
+        });
       if (fromSwaps.length > 0) return fromSwaps;
     }
 
@@ -950,7 +972,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         heroId,
         heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
         overlapCount: info.bestOverlap,
-        reason: '2/4 core',
+        reason: `${curModeTag} · 2/4 same`,
       }));
   };
 

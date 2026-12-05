@@ -555,7 +555,7 @@ describe('recommendLineupForMode', () => {
     const swapSlot = fromSwap.teams[0].heroes.find((h) => h.status === 'missing')!;
     expect(swapSlot.suggestedSubstitutes.length).toBe(1);
     expect(swapSlot.suggestedSubstitutes[0].heroId).toBe(7);
-    expect(swapSlot.suggestedSubstitutes[0].reason).toBe('common swap · 1×');
+    expect(swapSlot.suggestedSubstitutes[0].reason).toBe('swapped in NC');
 
     // Without any swap pair, fall back to 2/4 core overlap (and NOT a class-only guess).
     const duoOverlapSub: Submission = {
@@ -586,6 +586,6 @@ describe('recommendLineupForMode', () => {
     expect(duoSlot.suggestedSubstitutes.length).toBe(1);
     expect(duoSlot.suggestedSubstitutes[0].heroId).toBe(7);
     expect(duoSlot.suggestedSubstitutes[0].overlapCount).toBe(2);
-    expect(duoSlot.suggestedSubstitutes[0].reason).toBe('2/4 core');
+    expect(duoSlot.suggestedSubstitutes[0].reason).toBe('NC · 2/4 same');
   });
 });
