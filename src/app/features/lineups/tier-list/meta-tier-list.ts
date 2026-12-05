@@ -12,6 +12,7 @@ import {
   displayHeroName,
 } from '../models';
 import { petIconUrl } from '../pet-icon-url';
+import { RECENCY_HALF_LIFE_DAYS } from '../recommender/meta-model';
 
 export type TierRank = 'S+' | 'S' | 'A' | 'B' | 'C' | 'D';
 export type TierListModeFilter = 'overall' | 'cursed-realm' | 'nightmare-corridor' | 'treasure-scramble';
@@ -78,6 +79,10 @@ export interface CollectionBuildTierEntry {
   readonly crUses: number;
   readonly ncUses: number;
   readonly tsUses: number;
+  readonly weightedUses: number;
+  readonly crWeighted: number;
+  readonly ncWeighted: number;
+  readonly tsWeighted: number;
   readonly topHeroes: readonly string[];
 }
 
@@ -138,12 +143,45 @@ const SI_TIERS = [0, 10, 20, 30, 40] as const;
 const FURN_TIERS = [0, 3, 9] as const;
 const ENG_TIERS = [0, 30, 60, 80] as const;
 const PET_LEVEL_TIERS = [12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
-const TIER_LIST_CACHE_VERSION = 'v3';
+export const TIER_LIST_RECENCY_HALF_LIFE_DAYS = RECENCY_HALF_LIFE_DAYS;
+const TIER_LIST_CACHE_VERSION = 'v4';
 
-function percentile(sortedVals: readonly number[], p: number): number | null {
-  if (sortedVals.length === 0) return null;
-  const idx = Math.min(sortedVals.length - 1, Math.max(0, Math.ceil(p * sortedVals.length) - 1));
-  return sortedVals[idx];
+interface WeightedValue {
+  readonly value: number;
+  readonly weight: number;
+}
+
+export function recencyWeight(days: number): number {
+  return Math.pow(0.5, Math.max(0, days) / TIER_LIST_RECENCY_HALF_LIFE_DAYS);
+}
+
+function weightedPercentile(samples: readonly WeightedValue[], p: number): number | null {
+  if (samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a.value - b.value);
+  const totalWeight = sorted.reduce((sum, s) => sum + Math.max(0, s.weight), 0);
+  if (totalWeight <= 0) {
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+    return sorted[idx].value;
+  }
+  const threshold = totalWeight * Math.min(1, Math.max(0, p));
+  let acc = 0;
+  for (const s of sorted) {
+    acc += Math.max(0, s.weight);
+    if (acc >= threshold) return s.value;
+  }
+  return sorted[sorted.length - 1].value;
+}
+
+function weightedPctAtLeast(samples: readonly WeightedValue[], minVal: number): number {
+  if (samples.length === 0) return 0;
+  let total = 0;
+  let matched = 0;
+  for (const s of samples) {
+    const w = Math.max(0, s.weight);
+    total += w;
+    if (s.value >= minVal) matched += w;
+  }
+  return total > 0 ? Math.round((matched / total) * 100) : 0;
 }
 
 function snapToTier(value: number, tiers: readonly number[]): number {
@@ -181,9 +219,11 @@ export function computeTierListFingerprint(submissions: readonly Submission[]): 
   let mainFormations = 0;
   let heroPicks = 0;
   let collectionPicks = 0;
+  let daysSum = 0;
   for (const sub of submissions) {
     if (!CORE_MODE_SET.has(sub.mode)) continue;
     coreSubs += 1;
+    daysSum += Math.max(0, Math.round(sub.days));
     if (sub.id > maxId) maxId = sub.id;
     for (const f of sub.forms) {
       if (f.isSubstitute) continue;
@@ -194,7 +234,7 @@ export function computeTierListFingerprint(submissions: readonly Submission[]): 
       }
     }
   }
-  return `${TIER_LIST_CACHE_VERSION}:${coreSubs}:${maxId}:${mainFormations}:${heroPicks}:${collectionPicks}`;
+  return `${TIER_LIST_CACHE_VERSION}:${coreSubs}:${maxId}:${mainFormations}:${heroPicks}:${collectionPicks}:${daysSum}`;
 }
 
 export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierListData {
@@ -219,23 +259,24 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
   }
 
   const submissionsByMode: Record<string, number> = {};
+  const modeWeightTotals: Record<string, number> = {};
   let totalMainFormations = 0;
   let totalCollectionAssignments = 0;
 
-  // Per-hero accumulators
-  const heroSubSets = new Map<number, Map<string, Set<number>>>();
+  // Per-hero accumulators (recency-weighted with 30-day half-life)
+  const heroSubWeights = new Map<number, Map<string, Map<number, number>>>();
   const heroTotalUses = new Map<number, number>();
   const heroModeUses = new Map<number, Map<string, number>>();
-  const heroSis = new Map<number, number[]>();
-  const heroFurns = new Map<number, number[]>();
-  const heroEngs = new Map<number, number[]>();
-  const heroCollCounts = new Map<number, Map<string, number>>();
+  const heroSis = new Map<number, WeightedValue[]>();
+  const heroFurns = new Map<number, WeightedValue[]>();
+  const heroEngs = new Map<number, WeightedValue[]>();
+  const heroCollWeights = new Map<number, Map<string, number>>();
 
   // Per-pet accumulators
-  const petSubSets = new Map<number, Map<string, Set<number>>>();
+  const petSubWeights = new Map<number, Map<string, Map<number, number>>>();
   const petTotalUses = new Map<number, number>();
   const petModeUses = new Map<number, Map<string, number>>();
-  const petLevels = new Map<number, number[]>();
+  const petLevels = new Map<number, WeightedValue[]>();
 
   // Per-collection accumulators
   interface BuildAcc {
@@ -249,6 +290,10 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     crUses: number;
     ncUses: number;
     tsUses: number;
+    rawWeight: number;
+    crWeight: number;
+    ncWeight: number;
+    tsWeight: number;
     heroes: Map<string, number>;
   }
   const buildAccs = new Map<string, BuildAcc>();
@@ -260,13 +305,18 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     crUses: number;
     ncUses: number;
     tsUses: number;
+    rawWeight: number;
   }>();
 
   const coreSubmissions = submissions.filter((sub) => CORE_MODE_SET.has(sub.mode));
+  let totalSubWeight = 0;
 
   for (const sub of coreSubmissions) {
     const mode = sub.mode;
+    const subW = recencyWeight(sub.days);
     submissionsByMode[mode] = (submissionsByMode[mode] ?? 0) + 1;
+    modeWeightTotals[mode] = (modeWeightTotals[mode] ?? 0) + subW;
+    totalSubWeight += subW;
 
     for (const form of sub.forms) {
       if (form.isSubstitute) continue;
@@ -285,17 +335,17 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
         }
         pModes.set(mode, (pModes.get(mode) ?? 0) + 1);
 
-        let pSubs = petSubSets.get(pid);
+        let pSubs = petSubWeights.get(pid);
         if (!pSubs) {
           pSubs = new Map();
-          petSubSets.set(pid, pSubs);
+          petSubWeights.set(pid, pSubs);
         }
-        let sSet = pSubs.get(mode);
-        if (!sSet) {
-          sSet = new Set();
-          pSubs.set(mode, sSet);
+        let sMap = pSubs.get(mode);
+        if (!sMap) {
+          sMap = new Map();
+          pSubs.set(mode, sMap);
         }
-        sSet.add(sub.id);
+        sMap.set(sub.id, subW);
 
         if (form.petLevel != null && Number.isFinite(form.petLevel) && form.petLevel > 0) {
           let lvls = petLevels.get(pid);
@@ -303,7 +353,7 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
             lvls = [];
             petLevels.set(pid, lvls);
           }
-          lvls.push(Math.round(form.petLevel));
+          lvls.push({ value: Math.round(form.petLevel), weight: subW });
         }
       }
 
@@ -322,33 +372,33 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
         }
         hModes.set(mode, (hModes.get(mode) ?? 0) + 1);
 
-        let hSubs = heroSubSets.get(hid);
+        let hSubs = heroSubWeights.get(hid);
         if (!hSubs) {
           hSubs = new Map();
-          heroSubSets.set(hid, hSubs);
+          heroSubWeights.set(hid, hSubs);
         }
-        let sSet = hSubs.get(mode);
-        if (!sSet) {
-          sSet = new Set();
-          hSubs.set(mode, sSet);
+        let sMap = hSubs.get(mode);
+        if (!sMap) {
+          sMap = new Map();
+          hSubs.set(mode, sMap);
         }
-        sSet.add(sub.id);
+        sMap.set(sub.id, subW);
 
         if (pick.inv) {
           if (pick.inv.si != null) {
             let arr = heroSis.get(hid);
             if (!arr) { arr = []; heroSis.set(hid, arr); }
-            arr.push(pick.inv.si);
+            arr.push({ value: pick.inv.si, weight: subW });
           }
           if (pick.inv.furn != null) {
             let arr = heroFurns.get(hid);
             if (!arr) { arr = []; heroFurns.set(hid, arr); }
-            arr.push(pick.inv.furn);
+            arr.push({ value: pick.inv.furn, weight: subW });
           }
           if (pick.inv.eng != null) {
             let arr = heroEngs.get(hid);
             if (!arr) { arr = []; heroEngs.set(hid, arr); }
-            arr.push(pick.inv.eng);
+            arr.push({ value: pick.inv.eng, weight: subW });
           }
         }
 
@@ -383,11 +433,11 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
               }
             }
 
-            // Hero top collection counter
+            // Hero top collection counter (recency-weighted)
             const heroCollLabel = level > 0 ? `${cat.name} Lv.${level}` : cat.name;
-            let hcMap = heroCollCounts.get(hid);
-            if (!hcMap) { hcMap = new Map(); heroCollCounts.set(hid, hcMap); }
-            hcMap.set(heroCollLabel, (hcMap.get(heroCollLabel) ?? 0) + 1);
+            let hcMap = heroCollWeights.get(hid);
+            if (!hcMap) { hcMap = new Map(); heroCollWeights.set(hid, hcMap); }
+            hcMap.set(heroCollLabel, (hcMap.get(heroCollLabel) ?? 0) + subW);
 
             // Collection group total
             let ct = collTotals.get(cat.id);
@@ -400,10 +450,12 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
                 crUses: 0,
                 ncUses: 0,
                 tsUses: 0,
+                rawWeight: 0,
               };
               collTotals.set(cat.id, ct);
             }
             ct.totalUses += 1;
+            ct.rawWeight += subW;
             if (mode === 'cursed-realm') ct.crUses += 1;
             else if (mode === 'nightmare-corridor') ct.ncUses += 1;
             else if (mode === 'treasure-scramble') ct.tsUses += 1;
@@ -425,15 +477,27 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
                   crUses: 0,
                   ncUses: 0,
                   tsUses: 0,
+                  rawWeight: 0,
+                  crWeight: 0,
+                  ncWeight: 0,
+                  tsWeight: 0,
                   heroes: new Map(),
                 };
                 buildAccs.set(bKey, acc);
               }
               acc.uses += 1;
-              if (mode === 'cursed-realm') acc.crUses += 1;
-              else if (mode === 'nightmare-corridor') acc.ncUses += 1;
-              else if (mode === 'treasure-scramble') acc.tsUses += 1;
-              acc.heroes.set(heroName, (acc.heroes.get(heroName) ?? 0) + 1);
+              acc.rawWeight += subW;
+              if (mode === 'cursed-realm') {
+                acc.crUses += 1;
+                acc.crWeight += subW;
+              } else if (mode === 'nightmare-corridor') {
+                acc.ncUses += 1;
+                acc.ncWeight += subW;
+              } else if (mode === 'treasure-scramble') {
+                acc.tsUses += 1;
+                acc.tsWeight += subW;
+              }
+              acc.heroes.set(heroName, (acc.heroes.get(heroName) ?? 0) + subW);
             }
           }
         }
@@ -441,27 +505,38 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     }
   }
 
-  const crSubs = submissionsByMode['cursed-realm'] ?? 0;
-  const ncSubs = submissionsByMode['nightmare-corridor'] ?? 0;
-  const tsSubs = submissionsByMode['treasure-scramble'] ?? 0;
+  const sumWeights = (m: Map<number, number> | undefined): number => {
+    if (!m) return 0;
+    let sum = 0;
+    for (const w of m.values()) sum += w;
+    return sum;
+  };
+
+  const crWeightTotal = modeWeightTotals['cursed-realm'] ?? 0;
+  const ncWeightTotal = modeWeightTotals['nightmare-corridor'] ?? 0;
+  const tsWeightTotal = modeWeightTotals['treasure-scramble'] ?? 0;
+  const avgSubWeight = coreSubmissions.length > 0 && totalSubWeight > 0 ? totalSubWeight / coreSubmissions.length : 1;
+  const avgCrWeight = (submissionsByMode['cursed-realm'] ?? 0) > 0 && crWeightTotal > 0 ? crWeightTotal / submissionsByMode['cursed-realm'] : 1;
+  const avgNcWeight = (submissionsByMode['nightmare-corridor'] ?? 0) > 0 && ncWeightTotal > 0 ? ncWeightTotal / submissionsByMode['nightmare-corridor'] : 1;
+  const avgTsWeight = (submissionsByMode['treasure-scramble'] ?? 0) > 0 && tsWeightTotal > 0 ? tsWeightTotal / submissionsByMode['treasure-scramble'] : 1;
 
   // Build Hero entries
   const heroEntries: HeroTierEntry[] = [];
   for (const [hid, totalUses] of heroTotalUses.entries()) {
     const heroMeta = heroById.get(hid);
     if (!heroMeta) continue;
-    const hSubs = heroSubSets.get(hid);
+    const hSubs = heroSubWeights.get(hid);
     const hModes = heroModeUses.get(hid);
 
-    const crPct = crSubs > 0 ? Math.round(((hSubs?.get('cursed-realm')?.size ?? 0) / crSubs) * 100) : 0;
-    const ncPct = ncSubs > 0 ? Math.round(((hSubs?.get('nightmare-corridor')?.size ?? 0) / ncSubs) * 100) : 0;
-    const tsPct = tsSubs > 0 ? Math.round(((hSubs?.get('treasure-scramble')?.size ?? 0) / tsSubs) * 100) : 0;
+    const crRate = crWeightTotal > 0 ? (sumWeights(hSubs?.get('cursed-realm')) / crWeightTotal) * 100 : 0;
+    const ncRate = ncWeightTotal > 0 ? (sumWeights(hSubs?.get('nightmare-corridor')) / ncWeightTotal) * 100 : 0;
+    const tsRate = tsWeightTotal > 0 ? (sumWeights(hSubs?.get('treasure-scramble')) / tsWeightTotal) * 100 : 0;
 
-    const coreRates = [
-      crSubs > 0 ? ((hSubs?.get('cursed-realm')?.size ?? 0) / crSubs) * 100 : 0,
-      ncSubs > 0 ? ((hSubs?.get('nightmare-corridor')?.size ?? 0) / ncSubs) * 100 : 0,
-      tsSubs > 0 ? ((hSubs?.get('treasure-scramble')?.size ?? 0) / tsSubs) * 100 : 0,
-    ];
+    const crPct = Math.round(crRate);
+    const ncPct = Math.round(ncRate);
+    const tsPct = Math.round(tsRate);
+
+    const coreRates = [crRate, ncRate, tsRate];
     const activeCoreModes = CORE_MODES.filter((m) => (submissionsByMode[m] ?? 0) > 0).length || 1;
     const baseScore = coreRates.reduce((a, b) => a + b, 0) / activeCoreModes;
     const modesAbove10 = coreRates.filter((r) => r >= 10).length;
@@ -471,9 +546,9 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     const tsUses = hModes?.get('treasure-scramble') ?? 0;
     const overallScore = round1(baseScore + breadthBonus);
 
-    const sis = [...(heroSis.get(hid) ?? [])].sort((a, b) => a - b);
-    const furns = [...(heroFurns.get(hid) ?? [])].sort((a, b) => a - b);
-    const engs = [...(heroEngs.get(hid) ?? [])].sort((a, b) => a - b);
+    const sis = heroSis.get(hid) ?? [];
+    const furns = heroFurns.get(hid) ?? [];
+    const engs = heroEngs.get(hid) ?? [];
 
     let recInvestment: Investment | null = null;
     let recInvestLabel = '—';
@@ -482,13 +557,13 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     let e60Pct = 0;
 
     if (sis.length > 0 || furns.length > 0 || engs.length > 0) {
-      const si = sis.length > 0 ? snapToTier(percentile(sis, 0.65) ?? 0, SI_TIERS) : 0;
-      const furn = furns.length > 0 ? snapToTier(percentile(furns, 0.65) ?? 0, FURN_TIERS) : 0;
-      const eng = engs.length > 0 ? snapToTier(percentile(engs, 0.65) ?? 0, ENG_TIERS) : 0;
+      const si = sis.length > 0 ? snapToTier(weightedPercentile(sis, 0.65) ?? 0, SI_TIERS) : 0;
+      const furn = furns.length > 0 ? snapToTier(weightedPercentile(furns, 0.65) ?? 0, FURN_TIERS) : 0;
+      const eng = engs.length > 0 ? snapToTier(weightedPercentile(engs, 0.65) ?? 0, ENG_TIERS) : 0;
       recInvestment = { si, furn, eng };
       recInvestLabel = formatInvestment(recInvestment);
-      si40Pct = sis.length > 0 ? Math.round((sis.filter((v) => v >= 40).length / sis.length) * 100) : 0;
-      e60Pct = engs.length > 0 ? Math.round((engs.filter((v) => v >= 60).length / engs.length) * 100) : 0;
+      si40Pct = weightedPctAtLeast(sis, 40);
+      e60Pct = weightedPctAtLeast(engs, 60);
       const notes: string[] = [];
       if (si < 40 && si40Pct >= 25) notes.push(`SI40 ${si40Pct}%`);
       if (eng < 60 && e60Pct >= 25) notes.push(`E60 ${e60Pct}%`);
@@ -496,13 +571,13 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     }
 
     let topCollection: string | null = null;
-    const hcMap = heroCollCounts.get(hid);
+    const hcMap = heroCollWeights.get(hid);
     if (hcMap && hcMap.size > 0) {
       let bestLabel = '';
-      let bestCount = -1;
-      for (const [lbl, cnt] of hcMap.entries()) {
-        if (cnt > bestCount) {
-          bestCount = cnt;
+      let bestWeight = -1;
+      for (const [lbl, w] of hcMap.entries()) {
+        if (w > bestWeight) {
+          bestWeight = w;
           bestLabel = lbl;
         }
       }
@@ -539,31 +614,31 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
   for (const [pid, totalUses] of petTotalUses.entries()) {
     const petMeta = petById.get(pid);
     if (!petMeta) continue;
-    const pSubs = petSubSets.get(pid);
+    const pSubs = petSubWeights.get(pid);
     const pModes = petModeUses.get(pid);
 
-    const crPct = crSubs > 0 ? Math.round(((pSubs?.get('cursed-realm')?.size ?? 0) / crSubs) * 100) : 0;
-    const ncPct = ncSubs > 0 ? Math.round(((pSubs?.get('nightmare-corridor')?.size ?? 0) / ncSubs) * 100) : 0;
-    const tsPct = tsSubs > 0 ? Math.round(((pSubs?.get('treasure-scramble')?.size ?? 0) / tsSubs) * 100) : 0;
+    const crRate = crWeightTotal > 0 ? (sumWeights(pSubs?.get('cursed-realm')) / crWeightTotal) * 100 : 0;
+    const ncRate = ncWeightTotal > 0 ? (sumWeights(pSubs?.get('nightmare-corridor')) / ncWeightTotal) * 100 : 0;
+    const tsRate = tsWeightTotal > 0 ? (sumWeights(pSubs?.get('treasure-scramble')) / tsWeightTotal) * 100 : 0;
 
-    const coreRates = [
-      crSubs > 0 ? ((pSubs?.get('cursed-realm')?.size ?? 0) / crSubs) * 100 : 0,
-      ncSubs > 0 ? ((pSubs?.get('nightmare-corridor')?.size ?? 0) / ncSubs) * 100 : 0,
-      tsSubs > 0 ? ((pSubs?.get('treasure-scramble')?.size ?? 0) / tsSubs) * 100 : 0,
-    ];
+    const crPct = Math.round(crRate);
+    const ncPct = Math.round(ncRate);
+    const tsPct = Math.round(tsRate);
+
+    const coreRates = [crRate, ncRate, tsRate];
     const activeCoreModes = CORE_MODES.filter((m) => (submissionsByMode[m] ?? 0) > 0).length || 1;
     const overallScore = round1(coreRates.reduce((a, b) => a + b, 0) / activeCoreModes);
 
-    const lvls = [...(petLevels.get(pid) ?? [])].sort((a, b) => a - b);
+    const lvls = petLevels.get(pid) ?? [];
     let recLevel = 18;
     let pct27Plus = 0;
     let pct36 = 0;
     let recLevelLabel = 'Lv. 18';
 
     if (lvls.length > 0) {
-      recLevel = snapToTier(percentile(lvls, 0.65) ?? 18, PET_LEVEL_TIERS);
-      pct27Plus = Math.round((lvls.filter((v) => v >= 27).length / lvls.length) * 100);
-      pct36 = Math.round((lvls.filter((v) => v >= 36).length / lvls.length) * 100);
+      recLevel = snapToTier(weightedPercentile(lvls, 0.65) ?? 18, PET_LEVEL_TIERS);
+      pct27Plus = weightedPctAtLeast(lvls, 27);
+      pct36 = weightedPctAtLeast(lvls, 36);
       const extras: string[] = [];
       if (recLevel < 27 && pct27Plus >= 25) extras.push(`27+: ${pct27Plus}%`);
       if (recLevel < 36 && pct36 >= 15) extras.push(`36: ${pct36}%`);
@@ -612,11 +687,16 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
       crUses: acc.crUses,
       ncUses: acc.ncUses,
       tsUses: acc.tsUses,
+      weightedUses: round1(acc.rawWeight / avgSubWeight),
+      crWeighted: round1(acc.crWeight / avgCrWeight),
+      ncWeighted: round1(acc.ncWeight / avgNcWeight),
+      tsWeighted: round1(acc.tsWeight / avgTsWeight),
       topHeroes,
     });
   }
   collectionBuilds.sort((a, b) =>
-    b.uses - a.uses
+    b.weightedUses - a.weightedUses
+    || b.uses - a.uses
     || a.collectionName.localeCompare(b.collectionName)
     || b.level - a.level
     || a.nodeLabel.localeCompare(b.nodeLabel),
@@ -624,7 +704,7 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
 
   // Build hierarchical Collection -> Level -> Node groups
   const collectionGroups: CollectionGroupEntry[] = [...collTotals.values()]
-    .sort((a, b) => b.totalUses - a.totalUses || a.collectionName.localeCompare(b.collectionName))
+    .sort((a, b) => b.rawWeight - a.rawWeight || b.totalUses - a.totalUses || a.collectionName.localeCompare(b.collectionName))
     .map((ct) => {
       const levelsMap = new Map<number, CollectionNodeRow[]>();
       for (const acc of buildAccs.values()) {
@@ -791,6 +871,13 @@ export function groupPetsByTier(
     .filter((b) => b.items.length > 0);
 }
 
+export function collectionWeightedScoreForMode(build: CollectionBuildTierEntry, mode: TierListModeFilter): number {
+  if (mode === 'cursed-realm') return build.crWeighted ?? build.crUses;
+  if (mode === 'nightmare-corridor') return build.ncWeighted ?? build.ncUses;
+  if (mode === 'treasure-scramble') return build.tsWeighted ?? build.tsUses;
+  return build.weightedUses ?? build.uses;
+}
+
 export function groupCollectionBuildsByTier(
   builds: readonly CollectionBuildTierEntry[],
   mode: TierListModeFilter,
@@ -811,10 +898,12 @@ export function groupCollectionBuildsByTier(
         { rank: 'C', subtitle: 'Niche', min: 1 },
       ];
 
+  const minRawUses = mode === 'overall' ? 2 : 1;
   const sorted = [...builds]
-    .filter((b) => collectionUsesForMode(b, mode) >= defs[defs.length - 1].min)
+    .filter((b) => collectionUsesForMode(b, mode) >= minRawUses)
     .sort((a, b) =>
-      collectionUsesForMode(b, mode) - collectionUsesForMode(a, mode)
+      collectionWeightedScoreForMode(b, mode) - collectionWeightedScoreForMode(a, mode)
+      || collectionUsesForMode(b, mode) - collectionUsesForMode(a, mode)
       || a.collectionName.localeCompare(b.collectionName)
       || b.level - a.level,
     );
@@ -823,8 +912,8 @@ export function groupCollectionBuildsByTier(
   for (const d of defs) buckets.set(d.rank, []);
 
   for (const b of sorted) {
-    const uses = collectionUsesForMode(b, mode);
-    const tier = defs.find((d) => uses >= d.min) ?? defs[defs.length - 1];
+    const score = collectionWeightedScoreForMode(b, mode);
+    const tier = defs.find((d) => score >= d.min) ?? defs[defs.length - 1];
     buckets.get(tier.rank)!.push(b);
   }
 

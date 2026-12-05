@@ -23,6 +23,7 @@ function makeSub(
   id: number,
   mode: string,
   forms: Submission['forms'],
+  days = 1,
 ): Submission {
   return {
     id,
@@ -30,7 +31,7 @@ function makeSub(
     target: 'boss',
     by: 'tester',
     up: 1,
-    days: 1,
+    days,
     notes: '',
     heroLevel: null,
     result: {},
@@ -297,5 +298,91 @@ describe('computeMetaTierList', () => {
     expect(result.meta.totalMainFormations).toBe(1);
     expect(result.heroes.map((h) => h.heroId)).toEqual([1]);
     expect(result.pets.map((p) => p.petId)).toEqual([10]);
+  });
+
+  it('weights recent guides higher than older guides using a 30-day half-life', () => {
+    const submissions: Submission[] = [
+      // Brand new guide (days = 0, weight = 1.0): Dracula + Winged Lion Lv.36 + Stormwrath Lv.3 EROSION
+      makeSub(
+        1,
+        'cursed-realm',
+        [
+          {
+            key: 't1',
+            label: 'Team 1',
+            beast: 'Winged Lion',
+            petId: 11,
+            petLevel: 36,
+            timeSeconds: null,
+            heroes: [
+              {
+                pos: 1,
+                hid: 2,
+                inv: { si: 40, furn: 9, eng: 60 },
+                ascension: 'ascended_1',
+                merc: false,
+                collection: {
+                  catalogId: 14,
+                  name: "Stormwrath's Lull",
+                  class: 'Mage',
+                  nodes: [],
+                  recommendation: { level: 3, attackStats: ['erosion'], defenseStats: [] },
+                },
+              },
+            ],
+          },
+        ],
+        0,
+      ),
+      // 60-day-old guide (days = 60, weight = 0.25): Aurelia + Nightfall Pegasus Lv.18 + Stormwrath Lv.3 FULL ATK
+      makeSub(
+        2,
+        'cursed-realm',
+        [
+          {
+            key: 't1',
+            label: 'Team 1',
+            beast: 'Nightfall Pegasus',
+            petId: 10,
+            petLevel: 18,
+            timeSeconds: null,
+            heroes: [
+              {
+                pos: 1,
+                hid: 3,
+                inv: { si: 20, furn: 3, eng: 0 },
+                ascension: 'ascended',
+                merc: false,
+                collection: {
+                  catalogId: 14,
+                  name: "Stormwrath's Lull",
+                  class: 'Mage',
+                  nodes: [],
+                  recommendation: { level: 3, attackStats: ['full_atk'], defenseStats: [] },
+                },
+              },
+            ],
+          },
+        ],
+        60,
+      ),
+    ];
+
+    const result = computeMetaTierList({ submissions, heroes: HEROES, pets: PETS });
+    const dracula = result.heroes.find((h) => h.heroId === 2)!;
+    const aurelia = result.heroes.find((h) => h.heroId === 3)!;
+    // Weight 1.0 / 1.25 = 80% vs 0.25 / 1.25 = 20%
+    expect(dracula.crPct).toBe(80);
+    expect(aurelia.crPct).toBe(20);
+    expect(dracula.overallScore).toBeGreaterThan(aurelia.overallScore);
+
+    // Recent pet (Winged Lion) outranks 60-day-old pet (Nightfall Pegasus)
+    expect(result.pets[0].petId).toBe(11);
+    expect(result.pets[0].crPct).toBe(80);
+    expect(result.pets[1].crPct).toBe(20);
+
+    // Recent collection build (EROSION) outranks 60-day-old build (FULL ATK)
+    expect(result.collectionBuilds[0].nodeStat).toBe('erosion');
+    expect(result.collectionBuilds[0].weightedUses).toBeGreaterThan(result.collectionBuilds[1].weightedUses);
   });
 });

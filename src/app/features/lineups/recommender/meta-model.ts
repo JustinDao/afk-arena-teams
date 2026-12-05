@@ -88,7 +88,7 @@ const SI_BREAKPOINTS = [0, 10, 20, 30, 40, 50] as const;
 const FURN_BREAKPOINTS = [0, 3, 9, 18, 27, 36] as const;
 const ENG_BREAKPOINTS = [0, 30, 60, 80, 100] as const;
 const PET_BREAKPOINTS = [6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
-const RECENCY_HALF_LIFE_DAYS = 45;
+export const RECENCY_HALF_LIFE_DAYS = 30;
 const ATTACK_STAT_SET = new Set<string>(ATTACK_COLLECTION_NODE_STATS);
 const DEFENSE_STAT_SET = new Set<string>(DEFENSE_COLLECTION_NODE_STATS);
 
