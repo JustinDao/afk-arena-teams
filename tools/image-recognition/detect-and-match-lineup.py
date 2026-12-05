@@ -910,7 +910,11 @@ def assemble_theafkguys_ts_grid(img):
                         if xr_list:
                             xr = max(xr_list, key=len)
                             row_x0 = xa + int(xr[0])
-                            stride_c = max(float(row_cw), (int(xr[-1] - xr[0] + 1)) / 5.0)
+                            raw_span = int(xr[-1] - xr[0] + 1)
+                            # Cap 5-hero span so an adjacent chibi pet cannot stretch stride_c over the pet slot
+                            max_5hero_span = round(5.0 * row_cw + 10.0 * sx)
+                            clamped_span = min(raw_span, max_5hero_span)
+                            stride_c = max(float(row_cw), clamped_span / 5.0)
                 hero_boxes = [[round(row_x0 + i * stride_c), y0, row_cw, row_cw] for i in range(5)]
                 pet_box = [round(row_x0 + 5 * stride_c), y0, row_cw, row_cw]
             else:
@@ -994,6 +998,25 @@ def _tight_white_bg_sprite(roi_bgr):
     return cv2.resize(canvas, (48, 48), interpolation=cv2.INTER_AREA)
 
 
+def _shift_tolerant_chibi_mse(a, b, max_shift=4):
+    """Minimum pixel MSE between two 48x48 white-bg sprites over small (dx, dy) shifts."""
+    h, w = a.shape[:2]
+    pad = max_shift
+    padded_b = np.full((h + 2 * pad, w + 2 * pad, 3), 255.0, dtype=np.float32)
+    padded_b[pad : pad + h, pad : pad + w] = b
+    best = float(np.mean((a - b) ** 2))
+    for dy in range(-max_shift, max_shift + 1):
+        y0 = pad - dy
+        for dx in range(-max_shift, max_shift + 1):
+            if dx == 0 and dy == 0:
+                continue
+            x0 = pad - dx
+            d = float(np.mean((a - padded_b[y0 : y0 + h, x0 : x0 + w]) ** 2))
+            if d < best:
+                best = d
+    return best
+
+
 def _match_theafkguys_chibi_pet(img, team, pet_meta):
     templates = _load_pet_chibi_templates()
     if not templates or not team.get("hero_boxes"):
@@ -1013,10 +1036,10 @@ def _match_theafkguys_chibi_pet(img, team, pet_meta):
         ry1 = min(H, py + ph)
     else:
         hx, hy, hw, _ = team["hero_boxes"][-1]
-        rx0 = max(0, hx + hw + round(4 * sx))
-        ry0 = max(0, hy - round(4 * sy))
-        rx1 = min(W, rx0 + round(56 * sx))
-        ry1 = min(H, ry0 + round(56 * sy))
+        rx0 = max(0, hx + hw + round(2 * sx))
+        ry0 = max(0, hy - round(6 * sy))
+        rx1 = min(W, rx0 + round(64 * sx))
+        ry1 = min(H, ry0 + round(64 * sy))
     crop48 = _tight_white_bg_sprite(img[ry0:ry1, rx0:rx1])
     if crop48 is None:
         return None
@@ -1024,7 +1047,7 @@ def _match_theafkguys_chibi_pet(img, team, pet_meta):
     for pid, tpl in templates:
         if pid not in pet_meta:
             continue
-        d = float(np.mean((crop48 - tpl) ** 2))
+        d = _shift_tolerant_chibi_mse(crop48, tpl, max_shift=4)
         if pid not in best_by_pid or d < best_by_pid[pid]:
             best_by_pid[pid] = d
     if not best_by_pid:
