@@ -588,4 +588,62 @@ describe('recommendLineupForMode', () => {
     expect(duoSlot.suggestedSubstitutes[0].overlapCount).toBe(2);
     expect(duoSlot.suggestedSubstitutes[0].reason).toBe('2/4 same teammates');
   });
+
+  it('excludes comps containing manually excluded heroes and never suggests them as mercs or substitutes', () => {
+    const customNcMode: ModeConfig = {
+      ...ncMode,
+      targetFormations: {
+        'Soulchain Knight': [{ key: 'boss-1', label: 'Boss 1' }],
+      },
+    };
+
+    const subWithHero1: Submission = {
+      id: 701,
+      mode: 'nightmare-corridor',
+      target: 'Soulchain Knight',
+      up: 50,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'alice',
+      heroLevel: null,
+      forms: [makeFormation('boss-1', 'Boss 1', [1, 2, 3, 4, 5], 1, 18, 10)],
+    };
+    const subWithoutHero1: Submission = {
+      id: 702,
+      mode: 'nightmare-corridor',
+      target: 'Soulchain Knight',
+      up: 10,
+      days: 2,
+      result: {},
+      notes: '',
+      by: 'bob',
+      heroLevel: null,
+      forms: [makeFormation('boss-1', 'Boss 1', [6, 2, 3, 4, 5], 1, 18, 16)],
+    };
+
+    const roster: Record<string, RosterEntry> = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) {
+      roster[id] = { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 };
+    }
+
+    const rec = recommendLineupForMode({
+      mode: customNcMode,
+      target: 'Soulchain Knight',
+      strictInvestment: false,
+      allowMerc: true,
+      excludedHeroIds: [1],
+      submissions: [subWithHero1, subWithoutHero1],
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+    });
+
+    expect(rec.teams.length).toBe(1);
+    const chosenIds = rec.teams[0].heroes.map((h) => h.pick.hid);
+    expect(chosenIds).not.toContain(1);
+    expect(chosenIds).toContain(6);
+  });
 });

@@ -110,6 +110,57 @@
           </div>
         </div>
 
+        <div class="control-row" role="group" aria-label="Excluded heroes">
+          <span class="control-label">Exclude</span>
+          <div class="exclude-picker-group">
+            <div class="exclude-picker">
+              <input
+                type="search"
+                class="exclude-picker__input"
+                [value]="excludedHeroQuery()"
+                (focus)="excludePickerOpen.set(true)"
+                (blur)="closeExcludePickerDeferred()"
+                (input)="onExcludeQueryInput($event)"
+                (keydown)="onExcludeKeydown($event)"
+                placeholder="Exclude a hero..."
+                aria-label="Exclude a hero from recommendations"
+              >
+              @if (excludePickerOpen() && excludeHeroSuggestions().length > 0) {
+                <div class="exclude-picker__menu" role="listbox" aria-label="Matching heroes">
+                  @for (hero of excludeHeroSuggestions(); track hero.id) {
+                    <button
+                      type="button"
+                      class="exclude-picker__option"
+                      role="option"
+                      (mousedown)="$event.preventDefault(); addExcludedHero(hero.id)"
+                    >
+                      <app-hero-icon [name]="hero.name" [imageUrl]="hero.iconUrl" size="xs" />
+                      <span>{{ hero.name }}</span>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+            @if (excludedHeroes().length > 0) {
+              <div class="chip-group">
+                @for (hero of excludedHeroes(); track hero.id) {
+                  <button
+                    mat-button
+                    type="button"
+                    class="chip chip--excluded"
+                    [attr.aria-label]="'Include ' + hero.name + ' again'"
+                    (click)="removeExcludedHero(hero.id)"
+                  >
+                    <app-hero-icon [name]="hero.name" size="xs" />
+                    <span>{{ hero.name }} ×</span>
+                  </button>
+                }
+                <button mat-button type="button" class="chip" (click)="clearExcludedHeroes()">Clear all</button>
+              </div>
+            }
+          </div>
+        </div>
+
         @if ((mode.mercMax ?? 0) > 0 && allowMerc() && excludedMercHeroes().length > 0) {
           <div class="control-row" role="group" aria-label="Excluded mercenaries">
             <span class="control-label">Skip merc</span>

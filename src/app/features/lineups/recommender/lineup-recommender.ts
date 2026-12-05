@@ -48,6 +48,7 @@ export interface LineupRecommenderInput {
   readonly teamCount?: number;
   readonly strictInvestment: boolean;
   readonly allowMerc: boolean;
+  readonly excludedHeroIds?: readonly number[];
   readonly excludedMercHeroIds?: readonly number[];
   readonly excludedCompKeys?: readonly string[];
   readonly submissions: readonly Submission[];
@@ -556,7 +557,8 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
 
   const maxMercs = allowMerc ? (mode.mercMax ?? 0) : 0;
   const canUseMerc = maxMercs > 0;
-  const excludedMercSet = new Set<number>(input.excludedMercHeroIds ?? []);
+  const excludedHeroSet = new Set<number>(input.excludedHeroIds ?? []);
+  const excludedMercSet = new Set<number>([...(input.excludedMercHeroIds ?? []), ...excludedHeroSet]);
   const excludedCompKeySet = new Set<string>(input.excludedCompKeys ?? []);
 
   let chosenCandidates: CompCandidate[] = [];
@@ -594,7 +596,11 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       collectionCatalog,
       petById,
       collectionModel,
-    ).filter((comp) => !excludedCompKeySet.has(comp.compKey));
+    ).filter(
+      (comp) =>
+        !excludedCompKeySet.has(comp.compKey)
+        && !comp.heroes.some((h) => excludedHeroSet.has(h.hid)),
+    );
 
     const allCandidates = modeledComps.flatMap((comp) =>
       buildCandidatesForComp(
@@ -701,8 +707,11 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         petById,
         collectionModel,
       );
-      const filteredComps = modeledComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
-      const compsToUse = filteredComps.length > 0 ? filteredComps : modeledComps;
+      const allowedComps = excludedHeroSet.size > 0
+        ? modeledComps.filter((c) => !c.heroes.some((h) => excludedHeroSet.has(h.hid)))
+        : modeledComps;
+      const filteredComps = allowedComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
+      const compsToUse = filteredComps.length > 0 ? filteredComps : allowedComps;
 
       const candidates = compsToUse.flatMap((comp) =>
         buildCandidatesForComp(
@@ -879,6 +888,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
 
       for (const candidateId of fIds) {
         if (coreOthers.has(candidateId)) continue;
+        if (excludedHeroSet.has(candidateId)) continue;
         // Only suggest heroes the user owns and (when uniqueAcross) aren't already used in another team.
         if (!roster[candidateId]) continue;
         if (uniqueAcross && usedInLineup.has(candidateId)) continue;
@@ -914,6 +924,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       const fromSwaps = [...swaps.entries()]
         .filter(([candidateId]) => {
           if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
+          if (excludedHeroSet.has(candidateId)) return false;
           if (!roster[candidateId]) return false;
           if (uniqueAcross && usedInLineup.has(candidateId)) return false;
           return true;

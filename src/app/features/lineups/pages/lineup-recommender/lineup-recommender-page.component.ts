@@ -46,6 +46,7 @@ import {
 import { rosterFilterColor } from '../../roster-filter-colors';
 
 const EXCLUDED_MERCS_STORAGE_KEY = 'll.recommender.excludedMercs';
+const EXCLUDED_HEROES_STORAGE_KEY = 'll.recommender.excludedHeroes';
 
 interface SavedExcludedMerc {
   readonly id: number;
@@ -77,7 +78,11 @@ export class LineupRecommenderPageComponent {
   readonly variableTeamCount = signal<number | null>(null);
   readonly strictInvestment = signal<boolean>(false);
   readonly allowMerc = signal<boolean>(true);
-  readonly excludedMercs = signal<readonly SavedExcludedMerc[]>(this.readExcludedMercs());
+  readonly excludedHeroesSaved = signal<readonly SavedExcludedMerc[]>(this.readSavedHeroList(EXCLUDED_HEROES_STORAGE_KEY));
+  readonly excludedHeroIds = computed(() => this.excludedHeroesSaved().map((h) => h.id));
+  readonly excludedHeroQuery = signal<string>('');
+  readonly excludePickerOpen = signal<boolean>(false);
+  readonly excludedMercs = signal<readonly SavedExcludedMerc[]>(this.readSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY));
   readonly excludedMercHeroIds = computed(() => this.excludedMercs().map((m) => m.id));
   readonly selectedOptionIndex = signal<number>(0);
 
@@ -202,6 +207,7 @@ export class LineupRecommenderPageComponent {
       teamCount: this.activeTeamCount(),
       strictInvestment: this.strictInvestment(),
       allowMerc: this.allowMerc(),
+      excludedHeroIds: this.excludedHeroIds(),
       excludedMercHeroIds: this.excludedMercHeroIds(),
       submissions: this.store.submissions(),
       roster: this.store.roster(),
@@ -220,6 +226,28 @@ export class LineupRecommenderPageComponent {
     return options[idx] ?? options[0];
   });
 
+  readonly excludedHeroes = computed((): readonly { readonly id: number; readonly name: string }[] => {
+    const names = this.heroNameById();
+    return this.excludedHeroesSaved().map((entry) => ({
+      id: entry.id,
+      name: names.get(entry.id) ?? entry.name ?? `Hero #${entry.id}`,
+    }));
+  });
+
+  readonly excludeHeroSuggestions = computed((): readonly { readonly id: number; readonly name: string; readonly iconUrl?: string }[] => {
+    const q = this.excludedHeroQuery().trim().toLowerCase();
+    const excludedSet = new Set(this.excludedHeroIds());
+    const matches: { id: number; name: string; iconUrl?: string }[] = [];
+    for (const hero of this.store.heroes()) {
+      if (excludedSet.has(hero.id)) continue;
+      const name = displayHeroName(hero);
+      if (q && !name.toLowerCase().includes(q) && !hero.name.toLowerCase().includes(q)) continue;
+      matches.push({ id: hero.id, name, iconUrl: hero.iconUrl });
+    }
+    matches.sort((a, b) => a.name.localeCompare(b.name));
+    return matches.slice(0, 12);
+  });
+
   readonly excludedMercHeroes = computed((): readonly { readonly id: number; readonly name: string }[] => {
     const names = this.heroNameById();
     return this.excludedMercs().map((entry) => ({
@@ -235,14 +263,20 @@ export class LineupRecommenderPageComponent {
         void this.store.loadCollections();
       }
     });
-    // Backfill cached names for any previously saved ID-only excluded mercs once heroes load.
+    // Backfill cached names for any previously saved ID-only excluded mercs/heroes once heroes load.
     effect(() => {
       const names = this.heroNameById();
-      const current = this.excludedMercs();
-      if (current.some((e) => !e.name && names.has(e.id))) {
-        const updated = current.map((e) => ({ id: e.id, name: e.name ?? names.get(e.id) }));
+      const currentMercs = this.excludedMercs();
+      if (currentMercs.some((e) => !e.name && names.has(e.id))) {
+        const updated = currentMercs.map((e) => ({ id: e.id, name: e.name ?? names.get(e.id) }));
         this.excludedMercs.set(updated);
-        this.writeExcludedMercs(updated);
+        this.writeSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY, updated);
+      }
+      const currentHeroes = this.excludedHeroesSaved();
+      if (currentHeroes.some((e) => !e.name && names.has(e.id))) {
+        const updated = currentHeroes.map((e) => ({ id: e.id, name: e.name ?? names.get(e.id) }));
+        this.excludedHeroesSaved.set(updated);
+        this.writeSavedHeroList(EXCLUDED_HEROES_STORAGE_KEY, updated);
       }
     });
   }
@@ -319,13 +353,63 @@ export class LineupRecommenderPageComponent {
     this.selectedOptionIndex.set(index);
   }
 
+  onExcludeQueryInput(event: Event): void {
+    const target = event.target as HTMLInputElement | null;
+    this.excludedHeroQuery.set(target?.value ?? '');
+    this.excludePickerOpen.set(true);
+  }
+
+  onExcludeKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.excludePickerOpen.set(false);
+      return;
+    }
+    if (event.key === 'Enter') {
+      const top = this.excludeHeroSuggestions()[0];
+      if (top) {
+        event.preventDefault();
+        this.addExcludedHero(top.id);
+      }
+    }
+  }
+
+  addExcludedHero(heroId: number): void {
+    const current = this.excludedHeroesSaved();
+    if (!current.some((entry) => entry.id === heroId)) {
+      const name = this.heroNameById().get(heroId);
+      const next: SavedExcludedMerc[] = [...current, name ? { id: heroId, name } : { id: heroId }];
+      this.excludedHeroesSaved.set(next);
+      this.writeSavedHeroList(EXCLUDED_HEROES_STORAGE_KEY, next);
+      this.selectedOptionIndex.set(0);
+    }
+    this.excludedHeroQuery.set('');
+    this.excludePickerOpen.set(false);
+  }
+
+  removeExcludedHero(heroId: number): void {
+    const next = this.excludedHeroesSaved().filter((entry) => entry.id !== heroId);
+    this.excludedHeroesSaved.set(next);
+    this.writeSavedHeroList(EXCLUDED_HEROES_STORAGE_KEY, next);
+    this.selectedOptionIndex.set(0);
+  }
+
+  clearExcludedHeroes(): void {
+    this.excludedHeroesSaved.set([]);
+    this.writeSavedHeroList(EXCLUDED_HEROES_STORAGE_KEY, []);
+    this.selectedOptionIndex.set(0);
+  }
+
+  closeExcludePickerDeferred(): void {
+    setTimeout(() => this.excludePickerOpen.set(false), 150);
+  }
+
   excludeMercHero(heroId: number): void {
     const current = this.excludedMercs();
     if (!current.some((entry) => entry.id === heroId)) {
       const name = this.heroNameById().get(heroId);
       const next: SavedExcludedMerc[] = [...current, name ? { id: heroId, name } : { id: heroId }];
       this.excludedMercs.set(next);
-      this.writeExcludedMercs(next);
+      this.writeSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY, next);
       this.selectedOptionIndex.set(0);
     }
   }
@@ -333,13 +417,13 @@ export class LineupRecommenderPageComponent {
   removeExcludedMerc(heroId: number): void {
     const next = this.excludedMercs().filter((entry) => entry.id !== heroId);
     this.excludedMercs.set(next);
-    this.writeExcludedMercs(next);
+    this.writeSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY, next);
     this.selectedOptionIndex.set(0);
   }
 
   clearExcludedMercs(): void {
     this.excludedMercs.set([]);
-    this.writeExcludedMercs([]);
+    this.writeSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY, []);
     this.selectedOptionIndex.set(0);
   }
 
@@ -361,10 +445,10 @@ export class LineupRecommenderPageComponent {
     return source === 'sub' || source === 'class';
   }
 
-  private readExcludedMercs(): readonly SavedExcludedMerc[] {
+  private readSavedHeroList(storageKey: string): readonly SavedExcludedMerc[] {
     if (typeof localStorage === 'undefined') return [];
     try {
-      const raw = localStorage.getItem(EXCLUDED_MERCS_STORAGE_KEY);
+      const raw = localStorage.getItem(storageKey);
       const parsed = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(parsed)) return [];
       const result: SavedExcludedMerc[] = [];
@@ -384,10 +468,10 @@ export class LineupRecommenderPageComponent {
     }
   }
 
-  private writeExcludedMercs(entries: readonly SavedExcludedMerc[]): void {
+  private writeSavedHeroList(storageKey: string, entries: readonly SavedExcludedMerc[]): void {
     if (typeof localStorage === 'undefined') return;
     try {
-      localStorage.setItem(EXCLUDED_MERCS_STORAGE_KEY, JSON.stringify(entries));
+      localStorage.setItem(storageKey, JSON.stringify(entries));
     } catch {
       // Ignore storage quota / privacy mode errors.
     }

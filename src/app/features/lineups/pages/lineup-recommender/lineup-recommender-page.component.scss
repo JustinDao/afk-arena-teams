@@ -87,6 +87,69 @@
   color: var(--app-error);
 }
 
+.exclude-picker-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex: 1 1 220px;
+}
+
+.exclude-picker {
+  position: relative;
+  width: 210px;
+  flex: 0 0 auto;
+}
+
+.exclude-picker__input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-panel);
+  color: var(--app-ink);
+  font-size: 0.82rem;
+}
+
+.exclude-picker__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  width: 240px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-board);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.exclude-picker__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.exclude-picker__option:hover {
+  background: var(--app-panel-variant);
+}
+
 .summary-stat {
   display: flex;
   flex-direction: column;
