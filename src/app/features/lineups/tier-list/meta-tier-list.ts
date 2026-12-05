@@ -220,6 +220,7 @@ export function computeTierListFingerprint(submissions: readonly Submission[]): 
   let heroPicks = 0;
   let collectionPicks = 0;
   let daysSum = 0;
+  let invChecksum = 0;
   for (const sub of submissions) {
     if (!CORE_MODE_SET.has(sub.mode)) continue;
     coreSubs += 1;
@@ -228,13 +229,17 @@ export function computeTierListFingerprint(submissions: readonly Submission[]): 
     for (const f of sub.forms) {
       if (f.isSubstitute) continue;
       mainFormations += 1;
+      invChecksum += f.petLevel ?? 0;
       heroPicks += f.heroes.length;
       for (const h of f.heroes) {
         if (h.collection) collectionPicks += 1;
+        if (h.inv) {
+          invChecksum += (h.inv.si ?? 0) * 3 + (h.inv.furn ?? 0) * 7 + (h.inv.eng ?? 0);
+        }
       }
     }
   }
-  return `${TIER_LIST_CACHE_VERSION}:${coreSubs}:${maxId}:${mainFormations}:${heroPicks}:${collectionPicks}:${daysSum}`;
+  return `${TIER_LIST_CACHE_VERSION}:${coreSubs}:${maxId}:${mainFormations}:${heroPicks}:${collectionPicks}:${daysSum}:${invChecksum}`;
 }
 
 export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierListData {

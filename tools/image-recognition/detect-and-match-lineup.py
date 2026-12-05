@@ -594,8 +594,12 @@ def assemble_staggered_teams(img, norm_boxes):
     ]
     cand.sort(key=lambda b: b[1])
     rounds_raw = []
+    split_gap = round(145 * scale)
     for b in cand:
-        if not rounds_raw or (b[1] - rounds_raw[-1][-1][1]) > round(180 * scale):
+        if not rounds_raw or (
+            (b[1] - rounds_raw[-1][-1][1]) > split_gap
+            and (len(rounds_raw[-1]) >= 3 or (b[1] - rounds_raw[-1][-1][1]) > round(200 * scale))
+        ):
             rounds_raw.append([b])
         else:
             rounds_raw[-1].append(b)
