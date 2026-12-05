@@ -42,6 +42,7 @@ export interface HeroTierEntry {
   readonly recAscension: AscensionRank;
   readonly recInvestLabel: string;
   readonly recInvestDetail: string;
+  readonly maxInvestLabel: string | null;
   readonly si40Pct: number;
   readonly e60Pct: number;
   readonly topCollection: string | null;
@@ -144,7 +145,7 @@ const FURN_TIERS = [0, 3, 9] as const;
 const ENG_TIERS = [0, 30, 60, 80] as const;
 const PET_LEVEL_TIERS = [12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
 export const TIER_LIST_RECENCY_HALF_LIFE_DAYS = RECENCY_HALF_LIFE_DAYS;
-const TIER_LIST_CACHE_VERSION = 'v5';
+const TIER_LIST_CACHE_VERSION = 'v6';
 
 interface WeightedValue {
   readonly value: number;
@@ -570,6 +571,7 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
     let recInvestment: Investment | null = null;
     let recInvestLabel = '—';
     let recInvestDetail = '—';
+    let maxInvestLabel: string | null = null;
     let si40Pct = 0;
     let e60Pct = 0;
 
@@ -579,6 +581,10 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
       const eng = engs.length > 0 ? snapToTier(weightedPercentile(engs, 0.65) ?? 0, ENG_TIERS) : 0;
       recInvestment = { si, furn, eng };
       recInvestLabel = formatInvestment(recInvestment);
+      const maxSi = sis.length > 0 ? Math.max(...sis.map((s) => s.value)) : 0;
+      const maxFurn = furns.length > 0 ? Math.max(...furns.map((f) => f.value)) : 0;
+      const maxEng = engs.length > 0 ? Math.max(...engs.map((e) => e.value)) : 0;
+      maxInvestLabel = formatInvestment({ si: maxSi, furn: maxFurn, eng: maxEng });
       si40Pct = weightedPctAtLeast(sis, 40);
       e60Pct = weightedPctAtLeast(engs, 60);
       const notes: string[] = [];
@@ -632,6 +638,7 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
       recAscension: recommendedAscensionFor(recInvestment),
       recInvestLabel,
       recInvestDetail,
+      maxInvestLabel,
       si40Pct,
       e60Pct,
       topCollection,

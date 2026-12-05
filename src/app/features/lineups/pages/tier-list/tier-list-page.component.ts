@@ -208,6 +208,9 @@ export class TierListPageComponent {
       `Score: ${hero.overallScore.toFixed(1)} · CR ${hero.crPct}% · NC ${hero.ncPct}% · TS ${hero.tsPct}% (${hero.totalUses} uses)`,
       `Rec. Invest: ${hero.recInvestDetail}`,
     ];
+    if (hero.maxInvestLabel) {
+      lines.push(`Max Invest: ${hero.maxInvestLabel}`);
+    }
     if (hero.topCollection) {
       lines.push(`Top Collection: ${hero.topCollection}`);
     }
