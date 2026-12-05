@@ -50,6 +50,18 @@
   }
 }
 
+@media (max-width: 420px) {
+  .target-select {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .target-select app-select {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+}
+
 .roster-filter-row {
   display: flex;
   flex-wrap: wrap;

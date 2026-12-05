@@ -30,8 +30,6 @@
   --app-radius: 10px;
   --app-radius-lg: 14px;
   box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 :root.theme-dark {
@@ -123,7 +121,7 @@ a.btn,
   touch-action: manipulation;
 }
 
-button:not(.tab):not(.formation-slot):not(.collection-choice):not(.icon-filter-button):not(.hero-pick):not(.hero-box-tile) {
+button:not(.tab):not(.formation-slot):not(.collection-choice):not(.icon-filter-button):not(.hero-pick):not(.hero-box-tile):not(.mobile-icon-btn):not(.mobile-prefs-item) {
   height: var(--app-control-height);
   min-height: var(--app-control-height);
 }
@@ -157,10 +155,31 @@ select {
   }
 }
 
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  padding: 10px 14px;
+  border-radius: var(--app-radius-sm);
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 140ms ease;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
 .top-navbar {
   position: sticky;
   z-index: 40;
   top: 0;
+  padding-top: env(safe-area-inset-top, 0px);
   border-bottom: 1px solid var(--app-line);
   background: color-mix(in srgb, var(--app-bg) 88%, transparent);
   backdrop-filter: blur(14px);
@@ -322,19 +341,239 @@ select {
   text-overflow: ellipsis;
 }
 
+.mobile-header-actions {
+  display: none;
+}
+
+.mobile-prefs-wrap {
+  position: relative;
+}
+
+.mobile-icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--app-line);
+  background: var(--app-panel);
+  color: var(--app-ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.mobile-icon-btn:hover {
+  background: var(--app-panel-variant);
+  border-color: color-mix(in srgb, var(--app-primary) 45%, var(--app-line));
+}
+
+.mobile-icon-btn--signed-in {
+  border-color: color-mix(in srgb, var(--app-primary) 55%, var(--app-line));
+  color: var(--app-primary);
+}
+
+.mobile-icon-btn__svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.mobile-prefs-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 224px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius);
+  background: var(--app-bg);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 28%);
+}
+
+.mobile-prefs-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.mobile-prefs-item:hover {
+  background: var(--app-panel);
+  border-color: var(--app-line);
+}
+
+.mobile-prefs-item__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-prefs-item__value {
+  color: var(--app-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .top-navbar {
-    position: static;
+    position: sticky;
+    top: 0;
   }
 
   .top-navbar__inner {
-    padding: 10px var(--app-space-3);
-    gap: 10px;
+    flex-wrap: nowrap;
+    padding: 6px var(--app-space-3);
+    gap: 8px;
+    min-height: 56px;
+  }
+
+  .brand {
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+
+  .brand__logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .brand__text {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .brand__title {
+    font-size: 0.95rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .nav-cluster {
+    display: none;
+  }
+
+  .mobile-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    z-index: 45;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--app-line);
+    background: color-mix(in srgb, var(--app-bg) 94%, transparent);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 -2px 12px rgb(0 0 0 / 10%);
+  }
+
+  .mobile-tab {
+    position: relative;
+    min-height: 48px;
+    padding: 5px 2px;
+    border-radius: 10px;
+    color: var(--app-muted);
+    text-decoration: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    touch-action: manipulation;
+    transition: color 140ms ease, background-color 140ms ease;
+  }
+
+  .mobile-tab__icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .mobile-tab__label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .mobile-tab--cta:not(.mobile-tab--active) {
+    color: var(--app-primary);
+  }
+
+  .mobile-tab--active {
+    color: var(--app-primary);
+    background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  }
+
+  app-root {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modes.modes--hidden-mobile {
+    display: none;
+  }
+
+  .toast {
+    bottom: calc(64px + var(--app-space-3) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 520px) {
+  .submit-page .seg {
+    --app-control-height: 44px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    justify-content: space-between;
+    gap: 1px;
+    background: var(--app-line);
+  }
+
+  .submit-page .seg button,
+  .submit-page .seg button.mat-mdc-button {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    border-left: 0;
+    background: var(--app-panel);
+  }
+
+  .submit-page .seg button[aria-pressed='true'],
+  .submit-page .seg button.mat-mdc-button[aria-pressed='true'] {
+    background: var(--app-primary);
   }
 }
 

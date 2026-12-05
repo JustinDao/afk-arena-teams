@@ -35,6 +35,7 @@ export class AppComponent {
   readonly upcomingModes = UPCOMING_MODES;
   readonly theme = signal<ThemeMode>('system');
   readonly onRoster = signal(false);
+  readonly mobilePrefsOpen = signal(false);
   readonly accountOpen = signal(false);
   readonly accountMode = signal<'sign-in' | 'sign-up' | 'reset'>('sign-in');
   readonly accountBusy = signal(false);
@@ -53,6 +54,7 @@ export class AppComponent {
       .subscribe(() => {
         const path = this.routePath();
         this.onRoster.set(this.isStandalonePage(path));
+        this.mobilePrefsOpen.set(false);
         if (path === 'submit') void this.store.loadCollections();
         if (path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2')) {
           void this.store.loadRosterDetails();
@@ -75,6 +77,7 @@ export class AppComponent {
   }
 
   openAccount(): void {
+    this.mobilePrefsOpen.set(false);
     this.accountOpen.set(true);
     this.accountMode.set('sign-in');
     this.accountMessage.set(null);
@@ -167,8 +170,22 @@ export class AppComponent {
     return path.startsWith('roster')
       || path.startsWith('recommendations')
       || path.startsWith('tier-list')
+      || path.startsWith('submit')
       || path.startsWith('lineup-recommender')
       || path.startsWith('recommender-v2');
+  }
+
+  activeModePath(): string {
+    return MODE_PATHS[this.store.mode()] ?? '/nightmare-corridor';
+  }
+
+  toggleMobilePrefs(event: MouseEvent): void {
+    event.stopPropagation();
+    this.mobilePrefsOpen.update((open) => !open);
+  }
+
+  closeMobilePrefs(): void {
+    this.mobilePrefsOpen.set(false);
   }
 
   private routePath(): string {
@@ -211,6 +228,16 @@ export class AppComponent {
   @HostListener('document:keydown.escape')
   closeOnEscape(): void {
     if (this.accountOpen()) this.closeAccount();
+    if (this.mobilePrefsOpen()) this.closeMobilePrefs();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.mobilePrefsOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('.mobile-prefs-wrap')) {
+      this.closeMobilePrefs();
+    }
   }
 
   private readTheme(): void {

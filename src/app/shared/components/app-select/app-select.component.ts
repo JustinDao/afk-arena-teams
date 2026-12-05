@@ -100,8 +100,15 @@ export interface AppSelectOption {
       color: var(--app-ink);
       font: inherit;
       line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       cursor: pointer;
       transition: border-color 120ms ease, background-color 120ms ease;
+    }
+
+    .app-select-native::picker-icon {
+      display: none;
     }
 
     .app-select-native:hover:not(:disabled) {
