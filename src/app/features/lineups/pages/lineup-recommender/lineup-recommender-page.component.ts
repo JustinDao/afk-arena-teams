@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
 import { HeroIconService } from '../../../../core/hero-icons/hero-icon.service';
 import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component';
+import { AppTooltipDirective } from '../../../../shared/directives/app-tooltip.directive';
 import {
   collectionIconUrlForNodes,
   collectionIconUrlForSnapshot,
@@ -52,7 +52,7 @@ interface SavedExcludedMerc {
 @Component({
   selector: 'app-lineup-recommender-page',
   standalone: true,
-  imports: [AppSelectComponent, HeroIconComponent, MatButtonModule, MatTooltipModule, PetBadgeComponent, RouterLink],
+  imports: [AppSelectComponent, AppTooltipDirective, HeroIconComponent, MatButtonModule, PetBadgeComponent, RouterLink],
   templateUrl: './lineup-recommender-page.component.html',
   styleUrl: './lineup-recommender-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

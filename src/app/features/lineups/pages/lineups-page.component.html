@@ -75,8 +75,7 @@
       @if (store.rosterCount()) {
         <label
           class="check roster-toggle"
-          matTooltip="Filter lineups against your saved heroes and pets"
-          [matTooltipShowDelay]="150"
+          appTooltip="Filter lineups against your saved heroes and pets"
         >
           <input type="checkbox" [checked]="store.useRoster()" (change)="store.setUseRoster(checkboxValue($event))">
           Match my roster

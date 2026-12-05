@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ViewEncapsulation, computed, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
+import { AppTooltipDirective } from '../../../shared/directives/app-tooltip.directive';
 import { LineupCardComponent } from '../components/lineup-card/lineup-card.component';
 import { LineupsStore } from '../lineups.store';
 import { countLabel } from '../plural';
@@ -12,7 +12,7 @@ import { countLabel } from '../plural';
 @Component({
   selector: 'app-lineups-page',
   standalone: true,
-  imports: [AppSelectComponent, LineupCardComponent, MatButtonModule, MatTooltipModule, RouterLink],
+  imports: [AppSelectComponent, AppTooltipDirective, LineupCardComponent, MatButtonModule, RouterLink],
   templateUrl: './lineups-page.component.html',
   styleUrl: './lineups-page.component.scss',
   encapsulation: ViewEncapsulation.None,

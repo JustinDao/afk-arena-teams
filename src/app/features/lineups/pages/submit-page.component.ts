@@ -3,12 +3,12 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnDes
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink } from '@angular/router';
 import { HeroIconService } from '../../../core/hero-icons/hero-icon.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../core/hero-icons/hero-icon.component';
 import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
+import { AppTooltipDirective } from '../../../shared/directives/app-tooltip.directive';
 import { AddHeroModalComponent } from '../components/add-hero-modal/add-hero-modal.component';
 import { AddPetModalComponent, DraftPetSelection } from '../components/add-pet-modal/add-pet-modal.component';
 import { CollectionBuildEditorComponent } from '../components/collection-build-editor/collection-build-editor.component';
@@ -29,12 +29,12 @@ import { LineupViewPreferencesService } from '../lineup-view-preferences.service
     AddHeroModalComponent,
     AddPetModalComponent,
     AppSelectComponent,
+    AppTooltipDirective,
     CdkTrapFocus,
     CollectionBuildEditorComponent,
     CollectionRecommendationEditorComponent,
     FormationBoardComponent,
     HeroIconComponent,
-    MatTooltipModule,
     HeroInvestmentEditorComponent,
     MatButtonModule,
     ReactiveFormsModule,

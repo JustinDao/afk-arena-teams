@@ -185,8 +185,7 @@
                 <button
                   type="button"
                   class="skip-merc-btn"
-                  [matTooltip]="'Exclude ' + merc.heroName + ' from mercenary recommendations'"
-                  [matTooltipShowDelay]="150"
+                  [appTooltip]="'Exclude ' + merc.heroName + ' from mercenary recommendations'"
                   (click)="excludeMercHero(merc.heroId)"
                 >Can't merc</button>
               </div>
@@ -254,7 +253,7 @@
                   @if (rec.modeSlug === 'cursed-realm' && team.formation.damage) {
                     <span class="metric">{{ formatDamage(team.formation.damage) }}</span>
                   }
-                  <a class="source-link" [routerLink]="['/lineup', team.sourceSubmission.id]" [matTooltip]="'Representative submission #' + team.sourceSubmission.id + ' (modeled from ' + countLabel(team.sourceCount, 'submission') + ')'" [matTooltipShowDelay]="150">
+                  <a class="source-link" [routerLink]="['/lineup', team.sourceSubmission.id]" [appTooltip]="'Representative submission #' + team.sourceSubmission.id + ' (modeled from ' + countLabel(team.sourceCount, 'submission') + ')'">
                     @if (team.sourceCount > 1) {
                       {{ countLabel(team.sourceCount, 'lineup') }} · #{{ team.sourceSubmission.id }}
                     } @else {
@@ -275,10 +274,8 @@
                         [class.under]="slot.status === 'under'"
                         [class.missing]="slot.status === 'missing'"
                         [style.--hero-faction-color]="heroFactionColor(slot)"
-                        [matTooltip]="heroTooltip(slot)"
-                        [matTooltipShowDelay]="150"
                       >
-                        <span class="hero-portrait">
+                        <span class="hero-portrait" [appTooltip]="heroTooltip(slot)">
                           <app-hero-icon
                             [name]="heroDisplayName(slot)"
                             [imageUrl]="slot.pick.iconUrl ?? null"
@@ -287,10 +284,10 @@
                             [investment]="slot.pick.inv"
                           />
                           @if (team.formation.spHeroId === slot.pick.hid) {
-                            <i class="sp-tag" matTooltip="SP skill enabled" [matTooltipShowDelay]="150">SP</i>
+                            <i class="sp-tag" appTooltip="SP skill enabled">SP</i>
                           }
                           @if (slot.isMerc) {
-                            <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" matTooltip="Recommended mercenary" [matTooltipShowDelay]="150">merc</i>
+                            <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" appTooltip="Recommended mercenary">merc</i>
                           }
                         </span>
 
@@ -301,8 +298,7 @@
                             class="collection-assignment"
                             [class]="ca.status"
                             [class.inferred]="inferredCol"
-                            [matTooltip]="collectionTooltip(slot)"
-                            [matTooltipShowDelay]="150"
+                            [appTooltip]="collectionTooltip(slot)"
                           >
                             <span class="collection-tag">
                               @if (collectionIcon(ca); as iconUrl) {
@@ -329,7 +325,7 @@
               </div>
 
               @if (team.formation.beast) {
-                <div class="beast-row" [matTooltip]="petTitle(team)" [matTooltipShowDelay]="150">
+                <div class="beast-row" [appTooltip]="petTitle(team)">
                   <app-pet-badge
                     [name]="team.formation.beast"
                     [imageUrl]="team.formation.petIconUrl ?? null"
@@ -351,7 +347,7 @@
                     <p class="sub-hint">
                       Sub for <strong>{{ hint.missingName }}</strong>:
                       @for (sub of hint.subs; track sub.heroName; let last = $last) {
-                        <span class="tip-underline" [matTooltip]="sub.reason" [matTooltipShowDelay]="150">{{ sub.heroName }}</span>@if (!last) { or }
+                        <span class="tip-underline" [appTooltip]="sub.reason">{{ sub.heroName }}</span>@if (!last) { or }
                       }
                     </p>
                   }

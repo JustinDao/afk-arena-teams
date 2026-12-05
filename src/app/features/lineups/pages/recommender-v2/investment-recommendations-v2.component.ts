@@ -1,10 +1,10 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
+import { AppTooltipDirective } from '../../../../shared/directives/app-tooltip.directive';
 import {
   collectionIconUrl,
   collectionNodeIconUrl,
@@ -73,7 +73,7 @@ const COLLECTION_CLASSES: readonly CollectionCatalogItem['class'][] = [
 @Component({
   selector: 'app-investment-recommendations-v2',
   standalone: true,
-  imports: [HeroIconComponent, MatButtonModule, MatTooltipModule, NgTemplateOutlet, RouterLink],
+  imports: [AppTooltipDirective, HeroIconComponent, MatButtonModule, NgTemplateOutlet, RouterLink],
   templateUrl: './investment-recommendations-v2.component.html',
   styleUrl: './investment-recommendations-v2.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

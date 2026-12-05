@@ -32,8 +32,7 @@
               type="button"
               class="chip"
               [attr.aria-pressed]="activeSi40Strategy() === opt.key"
-              [matTooltip]="opt.summary"
-              [matTooltipShowDelay]="150"
+              [appTooltip]="opt.summary"
               (click)="setSi40Strategy(opt.key)"
             >{{ opt.label }}@if (result().recommendedSi40.strategy === opt.key) { <span class="chip-rec">Rec</span> }</button>
           }
@@ -247,7 +246,7 @@
                         @if (col.desiredStats.length) {
                           <span class="rec-target rec-stats-inline">
                             @for (stat of col.desiredStats; track stat) {
-                              <span class="stat-inline" [matTooltip]="statLabel(stat)" [matTooltipShowDelay]="150">
+                              <span class="stat-inline" [appTooltip]="statLabel(stat)">
                                 <img class="stat-icon" [src]="statIcon(stat)" [alt]="statLabel(stat)">
                                 <span>{{ statLabel(stat) }}</span>
                               </span>
@@ -302,7 +301,7 @@
                         @if (col.desiredStats.length) {
                           <span class="rec-target rec-stats-inline">
                             @for (stat of col.desiredStats; track stat) {
-                              <span class="stat-inline" [matTooltip]="statLabel(stat)" [matTooltipShowDelay]="150">
+                              <span class="stat-inline" [appTooltip]="statLabel(stat)">
                                 <img class="stat-icon" [src]="statIcon(stat)" [alt]="statLabel(stat)">
                                 <span>{{ statLabel(stat) }}</span>
                               </span>
@@ -358,7 +357,7 @@
                           @if (col.desiredStats.length) {
                             <span class="rec-target rec-stats-inline">
                               @for (stat of col.desiredStats; track stat) {
-                                <span class="stat-inline" [matTooltip]="statLabel(stat)" [matTooltipShowDelay]="150">
+                                <span class="stat-inline" [appTooltip]="statLabel(stat)">
                                   <img class="stat-icon" [src]="statIcon(stat)" [alt]="statLabel(stat)">
                                   <span>{{ statLabel(stat) }}</span>
                                 </span>

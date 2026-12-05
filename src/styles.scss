@@ -338,16 +338,19 @@ select {
   }
 }
 
-.mat-mdc-tooltip .mdc-tooltip__surface {
-  background-color: var(--app-board) !important;
-  color: var(--app-ink) !important;
+.app-tooltip-popup {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  background-color: var(--app-board);
+  color: var(--app-ink);
   border: 1px solid var(--app-line);
-  border-radius: var(--app-radius-sm) !important;
-  font-family: var(--mat-sys-body-small-font), system-ui, sans-serif !important;
-  font-size: 0.78rem !important;
-  line-height: 1.4 !important;
-  padding: 6px 10px !important;
-  max-width: 300px !important;
+  border-radius: var(--app-radius-sm);
+  font-family: var(--mat-sys-body-small-font), system-ui, sans-serif;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  padding: 6px 10px;
+  max-width: 300px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
