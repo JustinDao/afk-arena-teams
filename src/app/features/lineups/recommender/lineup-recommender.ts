@@ -800,29 +800,22 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     .flatMap((s) => [...s.forms, ...(s.substituteForms ?? [])].map((f) => ({ sub: s, form: f })))
     .filter(({ form }) => form.heroes.length >= 4);
 
-  // Precompute 1-for-1 hero-swap graph across all 5-hero formations (pairs sharing 4 identical teammates).
-  // Same-mode swaps are weighted higher than cross-mode swaps.
-  const core4ByMode = new Map<string, Map<string, Map<number, number>>>();
-  for (const sub of submissions) {
-    let modeCores = core4ByMode.get(sub.mode);
-    if (!modeCores) {
-      modeCores = new Map();
-      core4ByMode.set(sub.mode, modeCores);
-    }
-    for (const form of [...sub.forms, ...(sub.substituteForms ?? [])]) {
-      const uniqueIds = [...new Set(form.heroes.map((h) => h.hid))];
-      if (uniqueIds.length !== 5) continue;
-      uniqueIds.sort((a, b) => a - b);
-      for (let skip = 0; skip < 5; skip += 1) {
-        const key = uniqueIds.filter((_, idx) => idx !== skip).join(',');
-        let fifths = modeCores.get(key);
-        if (!fifths) {
-          fifths = new Map();
-          modeCores.set(key, fifths);
-        }
-        const fifthId = uniqueIds[skip];
-        fifths.set(fifthId, (fifths.get(fifthId) ?? 0) + 1);
+  // Precompute 1-for-1 hero-swap graph within this same mode only (pairs sharing 4 identical teammates).
+  // Never mix PvE (CR/NC) swaps into PvP (TS) or vice versa.
+  const modeCores = new Map<string, Map<number, number>>();
+  for (const { form } of modeFormations) {
+    const uniqueIds = [...new Set(form.heroes.map((h) => h.hid))];
+    if (uniqueIds.length !== 5) continue;
+    uniqueIds.sort((a, b) => a - b);
+    for (let skip = 0; skip < 5; skip += 1) {
+      const key = uniqueIds.filter((_, idx) => idx !== skip).join(',');
+      let fifths = modeCores.get(key);
+      if (!fifths) {
+        fifths = new Map();
+        modeCores.set(key, fifths);
       }
+      const fifthId = uniqueIds[skip];
+      fifths.set(fifthId, (fifths.get(fifthId) ?? 0) + 1);
     }
   }
 
@@ -837,44 +830,23 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       default: return slug.toUpperCase();
     }
   };
+  const curModeTag = shortModeLabel(mode.slug);
 
-  const swapGraph = new Map<
-    number,
-    Map<number, { score: number; sameModeCount: number; totalCount: number; modes: Set<string> }>
-  >();
-  for (const [subMode, modeCores] of core4ByMode.entries()) {
-    const isSameMode = subMode === mode.slug;
-    const modeWeight = isSameMode ? 3.0 : 1.0;
-    const modeTag = shortModeLabel(subMode);
-    for (const fifths of modeCores.values()) {
-      if (fifths.size < 2) continue;
-      const entries = [...fifths.entries()];
-      for (let i = 0; i < entries.length; i += 1) {
-        const [hA, cA] = entries[i];
-        let mapA = swapGraph.get(hA);
-        if (!mapA) {
-          mapA = new Map();
-          swapGraph.set(hA, mapA);
-        }
-        for (let j = 0; j < entries.length; j += 1) {
-          if (i === j) continue;
-          const [hB, cB] = entries[j];
-          const pairCount = Math.min(cA, cB);
-          const prev = mapA.get(hB);
-          if (!prev) {
-            mapA.set(hB, {
-              score: pairCount * modeWeight,
-              sameModeCount: isSameMode ? pairCount : 0,
-              totalCount: pairCount,
-              modes: new Set([modeTag]),
-            });
-          } else {
-            prev.score += pairCount * modeWeight;
-            if (isSameMode) prev.sameModeCount += pairCount;
-            prev.totalCount += pairCount;
-            prev.modes.add(modeTag);
-          }
-        }
+  const swapGraph = new Map<number, Map<number, number>>();
+  for (const fifths of modeCores.values()) {
+    if (fifths.size < 2) continue;
+    const entries = [...fifths.entries()];
+    for (let i = 0; i < entries.length; i += 1) {
+      const [hA, cA] = entries[i];
+      let mapA = swapGraph.get(hA);
+      if (!mapA) {
+        mapA = new Map();
+        swapGraph.set(hA, mapA);
+      }
+      for (let j = 0; j < entries.length; j += 1) {
+        if (i === j) continue;
+        const [hB, cB] = entries[j];
+        mapA.set(hB, (mapA.get(hB) ?? 0) + Math.min(cA, cB));
       }
     }
   }
@@ -924,7 +896,6 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     }
 
     // Tier 1: 4/4 or 3/4 core teammate overlap in this mode.
-    const curModeTag = shortModeLabel(mode.slug);
     const fromCore = [...scoreBySubHero.entries()]
       .sort((a, b) => b[1].bestOverlap - a[1].bestOverlap || b[1].score - a[1].score)
       .slice(0, 2)
@@ -932,12 +903,12 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         heroId,
         heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
         overlapCount: info.bestOverlap,
-        reason: `${curModeTag} · ${info.bestOverlap}/4 same`,
+        reason: `${info.bestOverlap}/4 same teammates`,
       }));
 
     if (fromCore.length > 0) return fromCore;
 
-    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other 5-hero comps.
+    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode.
     const swaps = swapGraph.get(missingHeroId);
     if (swaps && swaps.size > 0) {
       const fromSwaps = [...swaps.entries()]
@@ -947,24 +918,18 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           if (uniqueAcross && usedInLineup.has(candidateId)) return false;
           return true;
         })
-        .sort((a, b) => b[1].score - a[1].score || b[1].totalCount - a[1].totalCount)
+        .sort((a, b) => b[1] - a[1])
         .slice(0, 2)
-        .map(([heroId, info]) => {
-          const modeList = [...info.modes]
-            .sort((a, b) => (a === curModeTag ? -1 : b === curModeTag ? 1 : a.localeCompare(b)))
-            .slice(0, 2)
-            .join('/');
-          return {
-            heroId,
-            heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-            overlapCount: 0,
-            reason: `swapped in ${modeList}`,
-          };
-        });
+        .map(([heroId]) => ({
+          heroId,
+          heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
+          overlapCount: 0,
+          reason: `alt in other ${curModeTag} comps`,
+        }));
       if (fromSwaps.length > 0) return fromSwaps;
     }
 
-    // Tier 3: 2/4 core teammate overlap in this mode (no class-only fallback).
+    // Tier 3: 2/4 core teammate overlap in this mode (no cross-mode or class-only fallback).
     return [...scoreByDuoSubHero.entries()]
       .sort((a, b) => b[1].score - a[1].score)
       .slice(0, 2)
@@ -972,7 +937,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         heroId,
         heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
         overlapCount: info.bestOverlap,
-        reason: `${curModeTag} · 2/4 same`,
+        reason: '2/4 same teammates',
       }));
   };
 
