@@ -193,7 +193,7 @@ describe('computeMetaTierList', () => {
     expect(hybris.ncPct).toBe(100);
     expect(hybris.tsPct).toBe(100);
     expect(hybris.recInvestLabel).toBe('409e60');
-    expect(hybris.topCollection).toBe('Temporal Cover Lv.3');
+    expect(hybris.topCollection).toBe('Temporal Cover Lv.3 (FULL ATK)');
 
     // Slumber Seal was only in a substitute formation -> excluded
     expect(result.pets.find((p) => p.petId === 12)).toBeUndefined();

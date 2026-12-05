@@ -144,7 +144,7 @@ const FURN_TIERS = [0, 3, 9] as const;
 const ENG_TIERS = [0, 30, 60, 80] as const;
 const PET_LEVEL_TIERS = [12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
 export const TIER_LIST_RECENCY_HALF_LIFE_DAYS = RECENCY_HALF_LIFE_DAYS;
-const TIER_LIST_CACHE_VERSION = 'v4';
+const TIER_LIST_CACHE_VERSION = 'v5';
 
 interface WeightedValue {
   readonly value: number;
@@ -276,6 +276,7 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
   const heroFurns = new Map<number, WeightedValue[]>();
   const heroEngs = new Map<number, WeightedValue[]>();
   const heroCollWeights = new Map<number, Map<string, number>>();
+  const heroCollNodeWeights = new Map<number, Map<string, Map<string, number>>>();
 
   // Per-pet accumulators
   const petSubWeights = new Map<number, Map<string, Map<number, number>>>();
@@ -438,11 +439,22 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
               }
             }
 
-            // Hero top collection counter (recency-weighted)
+            // Hero top collection counter (recency-weighted) + per-collection stat nodes
             const heroCollLabel = level > 0 ? `${cat.name} Lv.${level}` : cat.name;
             let hcMap = heroCollWeights.get(hid);
             if (!hcMap) { hcMap = new Map(); heroCollWeights.set(hid, hcMap); }
             hcMap.set(heroCollLabel, (hcMap.get(heroCollLabel) ?? 0) + subW);
+
+            if (stats.length > 0) {
+              let hcnMap = heroCollNodeWeights.get(hid);
+              if (!hcnMap) { hcnMap = new Map(); heroCollNodeWeights.set(hid, hcnMap); }
+              let nodeMap = hcnMap.get(heroCollLabel);
+              if (!nodeMap) { nodeMap = new Map(); hcnMap.set(heroCollLabel, nodeMap); }
+              for (const s of stats) {
+                const lbl = collectionNodeLabel(s);
+                nodeMap.set(lbl, (nodeMap.get(lbl) ?? 0) + subW);
+              }
+            }
 
             // Collection group total
             let ct = collTotals.get(cat.id);
@@ -586,7 +598,20 @@ export function computeMetaTierList(input: ComputeMetaTierListInput): MetaTierLi
           bestLabel = lbl;
         }
       }
-      topCollection = bestLabel || null;
+      if (bestLabel) {
+        const nodeMap = heroCollNodeWeights.get(hid)?.get(bestLabel);
+        if (nodeMap && nodeMap.size > 0) {
+          const sortedNodes = [...nodeMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+          const maxNodeW = sortedNodes[0][1];
+          const topNodes = sortedNodes
+            .filter(([, w]) => w >= maxNodeW * 0.25)
+            .slice(0, 3)
+            .map(([lbl]) => lbl);
+          topCollection = topNodes.length > 0 ? `${bestLabel} (${topNodes.join(', ')})` : bestLabel;
+        } else {
+          topCollection = bestLabel;
+        }
+      }
     }
 
     heroEntries.push({
