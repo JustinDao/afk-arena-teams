@@ -248,7 +248,7 @@ def detect_hero_investment(img, hbox):
     best_match = None
     for cand in candidate_boxes:
         cx0, cy0, cw, cbh = cand
-        y0 = max(0, int(cy0 + 0.72 * cbh))
+        y0 = max(0, int(cy0 + 0.58 * cbh))
         y1 = min(img_h, int(cy0 + 1.28 * cbh))
         x0 = max(0, int(cx0 - 0.18 * cw))
         x1 = min(img_w, int(cx0 + 1.18 * cw))
