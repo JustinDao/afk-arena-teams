@@ -14,6 +14,7 @@ import {
   RecommendationCategory,
   RosterEntry,
   Submission,
+  displayHeroName,
 } from '../models';
 import {
   ATTACK_COLLECTION_NODE_STATS,
@@ -858,7 +859,10 @@ export function buildModeledCompsForSlot(
       if (!bestPeer) return null;
       return {
         peerHid: bestPeer.peerHid,
-        peerName: heroById.get(bestPeer.peerHid)?.name ?? `Hero #${bestPeer.peerHid}`,
+        peerName: (() => {
+          const pm = heroById.get(bestPeer.peerHid);
+          return pm ? displayHeroName(pm) : `Hero #${bestPeer.peerHid}`;
+        })(),
         compSig: bestPeer.compSig,
         collections: bestPeer.collections,
       };

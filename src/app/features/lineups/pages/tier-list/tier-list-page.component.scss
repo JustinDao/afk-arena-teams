@@ -49,31 +49,8 @@
   flex-shrink: 0;
 }
 
-.tier-capture--exporting {
-  padding: var(--app-space-4);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-bg);
-}
-
-.tier-export-banner {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-  margin-bottom: var(--app-space-3);
-  padding-bottom: var(--app-space-2);
-  border-bottom: 1px solid var(--app-line);
-}
-
-.tier-export-banner__title {
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--app-ink);
-}
-
-.tier-export-banner__date {
-  font-size: 0.82rem;
-  color: var(--app-muted);
+.tier-header__actions .btn {
+  min-width: 142px;
 }
 
 /* Controls */

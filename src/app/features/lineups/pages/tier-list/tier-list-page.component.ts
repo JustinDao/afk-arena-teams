@@ -296,14 +296,52 @@ export class TierListPageComponent {
     if (!node || !this.hasExportableContent() || this.exporting()) return;
     this.exporting.set(true);
     try {
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))));
-      const { toPng } = await import('html-to-image');
-      const background = getComputedStyle(document.body).backgroundColor;
-      const dataUrl = await toPng(node, {
-        pixelRatio: 2,
+      const { toCanvas } = await import('html-to-image');
+      const bodyStyle = getComputedStyle(document.body);
+      const rootStyle = getComputedStyle(document.documentElement);
+      const background = bodyStyle.backgroundColor || '#0e1117';
+      const ink = rootStyle.getPropertyValue('--app-ink').trim() || bodyStyle.color || '#eef2f9';
+      const muted = rootStyle.getPropertyValue('--app-muted').trim() || '#9ba6bc';
+      const line = rootStyle.getPropertyValue('--app-line').trim() || '#2b3345';
+      const fontFamily = bodyStyle.fontFamily || "'IBM Plex Sans', system-ui, sans-serif";
+
+      const scale = 2;
+      const boardCanvas = await toCanvas(node, {
+        pixelRatio: scale,
         backgroundColor: background,
         cacheBust: true,
       });
+
+      const pad = 20 * scale;
+      const headerH = 44 * scale;
+      const out = document.createElement('canvas');
+      out.width = boardCanvas.width + pad * 2;
+      out.height = boardCanvas.height + pad * 2 + headerH;
+      const ctx = out.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, out.width, out.height);
+
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = ink;
+      ctx.font = `700 ${18 * scale}px ${fontFamily}`;
+      ctx.fillText(this.exportHeading(), pad, pad + 22 * scale);
+
+      const updatedOn = this.formattedUpdatedOn();
+      if (updatedOn) {
+        ctx.fillStyle = muted;
+        ctx.font = `500 ${13 * scale}px ${fontFamily}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`Updated ${updatedOn}`, out.width - pad, pad + 22 * scale);
+        ctx.textAlign = 'left';
+      }
+
+      ctx.fillStyle = line;
+      ctx.fillRect(pad, pad + 32 * scale, out.width - pad * 2, Math.max(1, scale));
+
+      ctx.drawImage(boardCanvas, pad, pad + headerH);
+      const dataUrl = out.toDataURL('image/png');
       const slugParts = [
         'afk-tier-list',
         this.activeTab(),

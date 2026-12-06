@@ -11,6 +11,7 @@ import {
   PetRosterEntry,
   RosterEntry,
   Submission,
+  displayHeroName,
 } from '../models';
 import {
   assignCollectionsToLineup,
@@ -909,12 +910,15 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     const fromCore = [...scoreBySubHero.entries()]
       .sort((a, b) => b[1].bestOverlap - a[1].bestOverlap || b[1].score - a[1].score)
       .slice(0, 2)
-      .map(([heroId, info]) => ({
-        heroId,
-        heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-        overlapCount: info.bestOverlap,
-        reason: `${info.bestOverlap}/4 same teammates`,
-      }));
+      .map(([heroId, info]) => {
+        const meta = heroById.get(heroId);
+        return {
+          heroId,
+          heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+          overlapCount: info.bestOverlap,
+          reason: `${info.bestOverlap}/4 same teammates`,
+        };
+      });
 
     if (fromCore.length > 0) return fromCore;
 
@@ -931,12 +935,15 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         })
         .sort((a, b) => b[1] - a[1])
         .slice(0, 2)
-        .map(([heroId]) => ({
-          heroId,
-          heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-          overlapCount: 0,
-          reason: `alt in other ${curModeTag} comps`,
-        }));
+        .map(([heroId]) => {
+          const meta = heroById.get(heroId);
+          return {
+            heroId,
+            heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+            overlapCount: 0,
+            reason: `alt in other ${curModeTag} comps`,
+          };
+        });
       if (fromSwaps.length > 0) return fromSwaps;
     }
 
@@ -944,12 +951,15 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     return [...scoreByDuoSubHero.entries()]
       .sort((a, b) => b[1].score - a[1].score)
       .slice(0, 2)
-      .map(([heroId, info]) => ({
-        heroId,
-        heroName: heroById.get(heroId)?.name ?? `Hero #${heroId}`,
-        overlapCount: info.bestOverlap,
-        reason: '2/4 same teammates',
-      }));
+      .map(([heroId, info]) => {
+        const meta = heroById.get(heroId);
+        return {
+          heroId,
+          heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+          overlapCount: info.bestOverlap,
+          reason: '2/4 same teammates',
+        };
+      });
   };
 
   const teams: RecommendedTeam[] = chosenCandidates.map((cand, teamIdx) => {

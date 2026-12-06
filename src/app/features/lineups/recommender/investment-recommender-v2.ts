@@ -12,6 +12,7 @@ import {
   RecommendationCategory,
   RosterEntry,
   Submission,
+  displayHeroName,
 } from '../models';
 import {
   COLLECTION_EQUIP_CAPACITY,
@@ -655,7 +656,7 @@ export function computeInvestmentRecommendationsV2(
 
     allHeroRecs.push({
       heroId: acc.heroId,
-      heroName: heroMeta?.name ?? `Hero #${acc.heroId}`,
+      heroName: heroMeta ? displayHeroName(heroMeta) : `Hero #${acc.heroId}`,
       iconUrl: heroMeta?.iconUrl,
       category: acc.category,
       kind,

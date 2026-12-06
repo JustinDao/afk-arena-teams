@@ -143,15 +143,7 @@
     } @else if (!data()) {
       <div class="tier-empty" role="status">No lineup data available yet.</div>
     } @else {
-      <div #tierListCapture class="tier-capture" [class.tier-capture--exporting]="exporting()">
-        @if (exporting()) {
-          <div class="tier-export-banner">
-            <span class="tier-export-banner__title">{{ exportHeading() }}</span>
-            @if (formattedUpdatedOn(); as updatedOn) {
-              <span class="tier-export-banner__date">Updated {{ updatedOn }}</span>
-            }
-          </div>
-        }
+      <div #tierListCapture class="tier-capture">
       <!-- HEROES TIER BOARD -->
       @if (activeTab() === 'heroes') {
         @if (heroTiers().length === 0) {
