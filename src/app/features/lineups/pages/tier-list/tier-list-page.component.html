@@ -12,6 +12,17 @@
           </p>
         }
       </div>
+      <div class="tier-header__actions">
+        <button
+          mat-stroked-button
+          type="button"
+          class="btn"
+          [disabled]="!hasExportableContent() || exporting()"
+          (click)="exportImage()"
+        >
+          {{ exporting() ? 'Exporting...' : 'Export Tier List' }}
+        </button>
+      </div>
     </div>
 
     <div class="tier-controls">
@@ -82,31 +93,23 @@
         >
 
         @if (activeTab() === 'heroes') {
-          <select
+          <app-select
             class="tier-select"
+            [options]="factionOptions"
             [value]="selectedFaction()"
-            (change)="selectedFaction.set($any($event.target).value)"
-            aria-label="Filter by faction"
-          >
-            <option value="all">All Factions</option>
-            @for (faction of factions; track faction) {
-              <option [value]="faction">{{ faction }}</option>
-            }
-          </select>
+            (valueChange)="selectedFaction.set($event)"
+            ariaLabel="Filter by faction"
+          />
         }
 
         @if (activeTab() === 'heroes' || activeTab() === 'collections') {
-          <select
+          <app-select
             class="tier-select"
+            [options]="classOptions"
             [value]="selectedClass()"
-            (change)="selectedClass.set($any($event.target).value)"
-            aria-label="Filter by class"
-          >
-            <option value="all">All Classes</option>
-            @for (cls of unitClasses; track cls) {
-              <option [value]="cls">{{ cls }}</option>
-            }
-          </select>
+            (valueChange)="selectedClass.set($event)"
+            ariaLabel="Filter by class"
+          />
         }
 
         @if (activeTab() === 'collections') {
@@ -140,6 +143,15 @@
     } @else if (!data()) {
       <div class="tier-empty" role="status">No lineup data available yet.</div>
     } @else {
+      <div #tierListCapture class="tier-capture" [class.tier-capture--exporting]="exporting()">
+        @if (exporting()) {
+          <div class="tier-export-banner">
+            <span class="tier-export-banner__title">{{ exportHeading() }}</span>
+            @if (formattedUpdatedOn(); as updatedOn) {
+              <span class="tier-export-banner__date">Updated {{ updatedOn }}</span>
+            }
+          </div>
+        }
       <!-- HEROES TIER BOARD -->
       @if (activeTab() === 'heroes') {
         @if (heroTiers().length === 0) {
@@ -342,6 +354,7 @@
           </div>
         }
       }
+      </div>
     }
   </section>
 </main>

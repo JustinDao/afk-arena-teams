@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
+import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component';
 import { AppTooltipDirective } from '../../../../shared/directives/app-tooltip.directive';
 import { collectionIconUrl, collectionNodeIconUrl } from '../../collection-catalog';
+import { LineupsStore } from '../../lineups.store';
 import { CollectionCatalogItem } from '../../models';
 import {
   CollectionBuildTierEntry,
@@ -49,20 +51,33 @@ const UNIT_CLASSES: readonly CollectionCatalogItem['class'][] = [
   'Support',
 ];
 
+const FACTION_OPTIONS: readonly AppSelectOption[] = [
+  { value: 'all', label: 'All Factions' },
+  ...HERO_FACTIONS.map((faction) => ({ value: faction, label: faction })),
+];
+
+const CLASS_OPTIONS: readonly AppSelectOption[] = [
+  { value: 'all', label: 'All Classes' },
+  ...UNIT_CLASSES.map((cls) => ({ value: cls, label: cls })),
+];
+
 @Component({
   selector: 'app-tier-list-page',
   standalone: true,
-  imports: [AppTooltipDirective, HeroIconComponent, MatButtonModule],
+  imports: [AppSelectComponent, AppTooltipDirective, HeroIconComponent, MatButtonModule],
   templateUrl: './tier-list-page.component.html',
   styleUrl: './tier-list-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TierListPageComponent {
   readonly tierService = inject(MetaTierListService);
+  private readonly store = inject(LineupsStore);
+
+  private readonly captureRef = viewChild<ElementRef<HTMLElement>>('tierListCapture');
 
   readonly modeOptions = MODE_OPTIONS;
-  readonly factions = HERO_FACTIONS;
-  readonly unitClasses = UNIT_CLASSES;
+  readonly factionOptions = FACTION_OPTIONS;
+  readonly classOptions = CLASS_OPTIONS;
 
   readonly activeTab = signal<TierListTab>('heroes');
   readonly selectedMode = signal<TierListModeFilter>('overall');
@@ -70,6 +85,7 @@ export class TierListPageComponent {
   readonly selectedFaction = signal<string>('all');
   readonly selectedClass = signal<string>('all');
   readonly collectionView = signal<CollectionViewMode>('board');
+  readonly exporting = signal(false);
 
   readonly data = this.tierService.data;
   readonly loading = this.tierService.loading;
@@ -246,6 +262,71 @@ export class TierListPageComponent {
 
   nodeIcon(stat: string): string {
     return collectionNodeIconUrl(stat, 'mythic');
+  }
+
+  readonly hasExportableContent = computed(() => {
+    if (this.loading() || !this.data()) return false;
+    const tab = this.activeTab();
+    if (tab === 'heroes') return this.heroTiers().length > 0;
+    if (tab === 'pets') return this.petTiers().length > 0;
+    return this.collectionView() === 'board'
+      ? this.collectionBuildTiers().length > 0
+      : this.filteredCollectionGroups().length > 0;
+  });
+
+  readonly exportHeading = computed(() => {
+    const tabLabel = this.activeTab() === 'heroes'
+      ? 'Heroes'
+      : this.activeTab() === 'pets'
+        ? 'Pets'
+        : 'Collections';
+    const modeLabel = MODE_OPTIONS.find((m) => m.value === this.selectedMode())?.label ?? 'Overall';
+    const parts = [`Meta Tier List · ${tabLabel}`, modeLabel];
+    if (this.activeTab() === 'heroes' && this.selectedFaction() !== 'all') {
+      parts.push(this.selectedFaction());
+    }
+    if ((this.activeTab() === 'heroes' || this.activeTab() === 'collections') && this.selectedClass() !== 'all') {
+      parts.push(this.selectedClass());
+    }
+    return parts.join(' · ');
+  });
+
+  async exportImage(): Promise<void> {
+    const node = this.captureRef()?.nativeElement;
+    if (!node || !this.hasExportableContent() || this.exporting()) return;
+    this.exporting.set(true);
+    try {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))));
+      const { toPng } = await import('html-to-image');
+      const background = getComputedStyle(document.body).backgroundColor;
+      const dataUrl = await toPng(node, {
+        pixelRatio: 2,
+        backgroundColor: background,
+        cacheBust: true,
+      });
+      const slugParts = [
+        'afk-tier-list',
+        this.activeTab(),
+        this.selectedMode(),
+        this.activeTab() === 'heroes' && this.selectedFaction() !== 'all' ? this.selectedFaction() : '',
+        (this.activeTab() === 'heroes' || this.activeTab() === 'collections') && this.selectedClass() !== 'all'
+          ? this.selectedClass()
+          : '',
+      ]
+        .filter(Boolean)
+        .join('-')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const link = document.createElement('a');
+      link.download = `${slugParts}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch {
+      this.store.showToast('Could not export tier list image. Check that icons finished loading and try again.');
+    } finally {
+      this.exporting.set(false);
+    }
   }
 
   isHighInvest(hero: HeroTierEntry): boolean {
