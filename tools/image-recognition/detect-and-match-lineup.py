@@ -6006,6 +6006,30 @@ def _extract_guide_results_and_target_hints(img, solved_teams):
                 if parsed:
                     break
 
+        # If header OCR missed "CURSED REALM" on an ice/dark Mugen CR banner, bare round numbers
+        # (30-80B) fall through into kill_time_seconds. Reclassify as CR damage when median >= 30
+        # and header did not explicitly say Nightmare Corridor.
+        if (
+            "cursed-realm" not in hints["modes"]
+            and "nightmare-corridor" not in hints["modes"]
+        ):
+            bare_times = [
+                float(t["kill_time_seconds"])
+                for t in solved_teams
+                if t.get("kill_time_seconds") is not None and not str(t.get("kill_time") or "").lower().endswith("s")
+            ]
+            # Also check bare numbers that got formatted as f"{n}s" (no explicit 's' in image)
+            all_times = [float(t["kill_time_seconds"]) for t in solved_teams if t.get("kill_time_seconds") is not None]
+            if len(all_times) >= 4 and sorted(all_times)[len(all_times) // 2] >= 30.0:
+                hints["modes"].add("cursed-realm")
+                for t in solved_teams:
+                    kt = t.pop("kill_time_seconds", None)
+                    t.pop("kill_time", None)
+                    if kt is not None and t.get("damage") is None:
+                        dmg = round(float(kt) * 1_000_000_000)
+                        t["damage"] = dmg
+                        t["damage_display"] = _format_damage_short(dmg)
+
         # Outlier sanity check & multi-scale re-OCR for Mugen CR damage / NC kill time.
         def _reocr_mugen_numbers(bounds):
             bx0, bx1, by0, by1 = bounds

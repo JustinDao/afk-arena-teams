@@ -51,7 +51,16 @@ import {
 } from './investment';
 
 const SORTED_HEROES = [...HEROES].sort((a, b) => a.name.localeCompare(b.name));
-const STORAGE_KEYS = { roster: 'll.roster', votes: 'll.votes', pets: 'll.pets', heroLevel: 'll.heroLevel' } as const;
+const STORAGE_KEYS = {
+  roster: 'll.roster',
+  votes: 'll.votes',
+  pets: 'll.pets',
+  heroLevel: 'll.heroLevel',
+  sort: 'll.sort',
+} as const;
+
+type LineupSortOrder = 'votes' | 'fewest' | 'new';
+const VALID_SORT_ORDERS = new Set<LineupSortOrder>(['votes', 'fewest', 'new']);
 
 function isUnderInvestment(
   have: NonNullable<ReturnType<typeof parseInvestment>>,
@@ -88,7 +97,7 @@ export class LineupsStore {
   private readonly matchSignal = signal<'strict' | 'partial'>('strict');
   private readonly scopeSignal = signal<'all' | 'slot'>('all');
   private readonly checkInvestmentSignal = signal(false);
-  private readonly sortSignal = signal<'votes' | 'fewest' | 'new'>('votes');
+  private readonly sortSignal = signal<LineupSortOrder>(this.readSavedSort());
   private readonly rosterSignal = signal<Record<string, RosterEntry>>({});
   private readonly petRosterSignal = signal<Record<string, PetRosterEntry>>({});
   private readonly heroLevelSignal = signal<number | null>(null);
@@ -365,8 +374,9 @@ export class LineupsStore {
     this.checkInvestmentSignal.set(checked);
   }
 
-  setSort(sort: 'votes' | 'fewest' | 'new'): void {
+  setSort(sort: LineupSortOrder): void {
     this.sortSignal.set(sort);
+    this.writeStorage(STORAGE_KEYS.sort, sort);
   }
 
   toggleVote(id: number): void {
@@ -1665,6 +1675,13 @@ export class LineupsStore {
     console.error(`${context} ${detail}`);
     this.backendErrorSignal.set(`${context} ${detail}`);
     this.showToast(context);
+  }
+
+  private readSavedSort(): LineupSortOrder {
+    const saved = this.readStorage<unknown>(STORAGE_KEYS.sort, 'votes');
+    return typeof saved === 'string' && VALID_SORT_ORDERS.has(saved as LineupSortOrder)
+      ? (saved as LineupSortOrder)
+      : 'votes';
   }
 
   private readStorage<T>(key: string, fallback: T): T {
