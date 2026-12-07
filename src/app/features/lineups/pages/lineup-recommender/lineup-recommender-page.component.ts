@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -85,6 +85,20 @@ export class LineupRecommenderPageComponent {
   readonly excludedMercs = signal<readonly SavedExcludedMerc[]>(this.readSavedHeroList(EXCLUDED_MERCS_STORAGE_KEY));
   readonly excludedMercHeroIds = computed(() => this.excludedMercs().map((m) => m.id));
   readonly selectedOptionIndex = signal<number>(0);
+
+  /** User-selected alternative compKey per `${contextKey}:${slotKey}`. */
+  readonly swappedCompKeyBySlot = signal<Readonly<Record<string, string>>>({});
+  /** User-selected substitute heroId per `${contextKey}:${slotKey}:${originalHeroId}`. */
+  readonly swappedHeroBySlot = signal<Readonly<Record<string, number>>>({});
+  /** Currently open team-customization drawer slotKey (null when closed). */
+  readonly altDrawerSlotKey = signal<string | null>(null);
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.altDrawerSlotKey() !== null) {
+      this.altDrawerSlotKey.set(null);
+    }
+  }
 
   readonly variableTeamCountOptions = computed((): readonly number[] => {
     const v = this.activeMode()?.variable;
@@ -225,6 +239,281 @@ export class LineupRecommenderPageComponent {
     const idx = Math.min(this.selectedOptionIndex(), options.length - 1);
     return options[idx] ?? options[0];
   });
+
+  private readonly swapContextPrefix = computed(() => {
+    const rec = this.recommendation();
+    if (!rec) return '';
+    return `${rec.modeSlug}:${rec.target}:${this.selectedOptionIndex()}`;
+  });
+
+  /** Teams after applying any user-selected per-boss comp swaps and per-hero sub swaps. */
+  readonly displayedTeams = computed((): readonly {
+    readonly baseTeam: RecommendedTeam;
+    readonly team: RecommendedTeam;
+    readonly isCompSwapped: boolean;
+    readonly heroSwapOriginalNames: Readonly<Record<number, string | undefined>>;
+    readonly heroSwapOriginalIds: Readonly<Record<number, number | undefined>>;
+  }[] => {
+    const rec = this.recommendation();
+    if (!rec) return [];
+    const prefix = this.swapContextPrefix();
+    const compSwaps = this.swappedCompKeyBySlot();
+    const heroSwaps = this.swappedHeroBySlot();
+    const roster = this.store.roster();
+    const heroById = new Map(this.store.heroes().map((h) => [h.id, h]));
+    const uniqueAcross = this.activeMode()?.uniqueAcross !== false;
+
+    // First pass: resolve active team per slot so we know which heroes are already claimed.
+    const activeTeams = rec.teams.map((baseTeam) => {
+      const chosenCompKey = compSwaps[`${prefix}:${baseTeam.slotKey}`];
+      const altMatch = chosenCompKey
+        ? (baseTeam.alternativeTeams ?? []).find((alt) => alt.compKey === chosenCompKey)
+        : undefined;
+      return { baseTeam, activeTeam: altMatch ?? baseTeam, isCompSwapped: Boolean(altMatch) };
+    });
+
+    const claimedHeroIds = new Set<number>();
+    if (uniqueAcross) {
+      for (const { baseTeam, activeTeam } of activeTeams) {
+        for (const slot of activeTeam.heroes) {
+          const swapKey = `${prefix}:${baseTeam.slotKey}:${slot.pick.hid}`;
+          if (!heroSwaps[swapKey]) claimedHeroIds.add(slot.pick.hid);
+        }
+      }
+    }
+
+    return activeTeams.map(({ baseTeam, activeTeam, isCompSwapped }) => {
+      const heroSwapOriginalNames: Record<number, string> = {};
+      const heroSwapOriginalIds: Record<number, number> = {};
+      let anyHeroSwapped = false;
+      const teamHeroIds = new Set<number>(
+        activeTeam.heroes
+          .filter((slot) => !heroSwaps[`${prefix}:${baseTeam.slotKey}:${slot.pick.hid}`])
+          .map((slot) => slot.pick.hid),
+      );
+
+      const updatedHeroes = activeTeam.heroes.map((slot) => {
+        const swapKey = `${prefix}:${baseTeam.slotKey}:${slot.pick.hid}`;
+        const subHid = heroSwaps[swapKey];
+        if (!subHid || subHid === slot.pick.hid) return slot;
+        // Never allow duplicate heroes within a team or across teams when uniqueAcross is enabled.
+        if (teamHeroIds.has(subHid) || (uniqueAcross && claimedHeroIds.has(subHid))) return slot;
+        const subMeta = heroById.get(subHid);
+        if (!subMeta) return slot;
+        anyHeroSwapped = true;
+        teamHeroIds.add(subHid);
+        if (uniqueAcross) claimedHeroIds.add(subHid);
+        const ownedEntry = roster[subHid] ?? null;
+        heroSwapOriginalNames[subHid] = this.heroDisplayName(slot);
+        heroSwapOriginalIds[subHid] = slot.pick.hid;
+        return {
+          ...slot,
+          pick: {
+            ...slot.pick,
+            hid: subHid,
+            name: displayHeroName(subMeta),
+            iconUrl: subMeta.iconUrl,
+            faction: subMeta.faction ?? null,
+            merc: false,
+          },
+          status: 'ok' as const,
+          isMerc: false,
+          ownedEntry,
+          missingBreakpoints: [],
+          belowMinViable: false,
+        };
+      });
+
+      if (!anyHeroSwapped) {
+        return {
+          baseTeam,
+          team: activeTeam,
+          isCompSwapped,
+          heroSwapOriginalNames,
+          heroSwapOriginalIds,
+        };
+      }
+
+      const missingHeroIds = updatedHeroes.filter((h) => h.status === 'missing').map((h) => h.pick.hid);
+      const underHeroIds = updatedHeroes.filter((h) => h.status === 'under').map((h) => h.pick.hid);
+      const runnable = missingHeroIds.length === 0 && !activeTeam.missingPet;
+      return {
+        baseTeam,
+        team: {
+          ...activeTeam,
+          heroes: updatedHeroes,
+          missingHeroIds,
+          underHeroIds,
+          runnable,
+        },
+        isCompSwapped,
+        heroSwapOriginalNames,
+        heroSwapOriginalIds,
+      };
+    });
+  });
+
+  readonly activeCustomizationCount = computed(() => {
+    let count = 0;
+    for (const entry of this.displayedTeams()) {
+      if (entry.isCompSwapped) count += 1;
+      count += Object.keys(entry.heroSwapOriginalIds).length;
+    }
+    return count;
+  });
+
+  readonly activeAltDrawerContext = computed(() => {
+    const slotKey = this.altDrawerSlotKey();
+    if (!slotKey) return null;
+    const entries = this.displayedTeams();
+    const current = entries.find((e) => e.baseTeam.slotKey === slotKey);
+    if (!current) return null;
+    const uniqueAcross = this.activeMode()?.uniqueAcross !== false;
+    const otherUsedHeroIds = new Set<number>();
+    const otherUsedPetIds = new Set<number>();
+    for (const entry of entries) {
+      if (entry.baseTeam.slotKey === slotKey) continue;
+      for (const h of entry.team.heroes) otherUsedHeroIds.add(h.pick.hid);
+      if (entry.team.formation.petId !== null) otherUsedPetIds.add(entry.team.formation.petId);
+    }
+    const baseHeroIds = new Set(current.baseTeam.heroes.map((h) => h.pick.hid));
+    const alternatives = (current.baseTeam.alternativeTeams ?? []).filter((alt) => {
+      if (!uniqueAcross) return true;
+      if (alt.heroes.some((h) => otherUsedHeroIds.has(h.pick.hid))) return false;
+      if (alt.formation.petId !== null && otherUsedPetIds.has(alt.formation.petId)) return false;
+      return true;
+    });
+    const currentTeamHeroIds = new Set(current.team.heroes.map((h) => h.pick.hid));
+    const heroSwapOptions = current.team.heroes
+      .filter((slot) => slot.suggestedSubstitutes.length > 0)
+      .map((slot) => {
+        const originalHeroId = current.heroSwapOriginalIds[slot.pick.hid] ?? slot.pick.hid;
+        const swappedToId = this.swappedHeroBySlot()[`${this.swapContextPrefix()}:${slotKey}:${originalHeroId}`] ?? null;
+        const originalName = current.heroSwapOriginalNames[slot.pick.hid] ?? this.heroDisplayName(slot);
+        const subs = slot.suggestedSubstitutes.map((sub) => {
+          const isActiveForThisSlot = swappedToId === sub.heroId;
+          const inUseElsewhere = !isActiveForThisSlot && (
+            currentTeamHeroIds.has(sub.heroId)
+            || (uniqueAcross && otherUsedHeroIds.has(sub.heroId))
+          );
+          return {
+            ...sub,
+            isActiveForThisSlot,
+            inUseElsewhere,
+          };
+        });
+        return {
+          slot,
+          originalHeroId,
+          originalName,
+          swappedToId,
+          isMissing: slot.status === 'missing' && swappedToId === null,
+          subs,
+        };
+      })
+      .sort((a, b) => Number(b.isMissing) - Number(a.isMissing));
+    return {
+      entry: current,
+      baseHeroIds,
+      alternatives,
+      heroSwapOptions,
+    };
+  });
+
+  swapOptionCountFor(entry: {
+    readonly baseTeam: RecommendedTeam;
+    readonly team: RecommendedTeam;
+  }): number {
+    const alts = entry.baseTeam.alternativeTeams?.length ?? 0;
+    const heroSubs = entry.team.heroes.filter((h) => h.suggestedSubstitutes.length > 0).length;
+    return alts + heroSubs;
+  }
+
+  openAltDrawer(slotKey: string): void {
+    this.altDrawerSlotKey.set(slotKey);
+  }
+
+  closeAltDrawer(): void {
+    this.altDrawerSlotKey.set(null);
+  }
+
+  selectAlternativeTeam(slotKey: string, compKey: string | null): void {
+    const key = `${this.swapContextPrefix()}:${slotKey}`;
+    this.swappedCompKeyBySlot.update((prev) => {
+      const next = { ...prev };
+      if (compKey === null) {
+        delete next[key];
+      } else {
+        next[key] = compKey;
+      }
+      return next;
+    });
+    // Clear any hero swaps for this slot when changing its comp
+    const heroPrefix = `${this.swapContextPrefix()}:${slotKey}:`;
+    this.swappedHeroBySlot.update((prev) => {
+      const next: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(heroPrefix)) next[k] = v;
+      }
+      return next;
+    });
+  }
+
+  applyHeroSubstitute(slotKey: string, originalHeroId: number, subHeroId: number | null): void {
+    const key = `${this.swapContextPrefix()}:${slotKey}:${originalHeroId}`;
+    if (subHeroId !== null) {
+      const entries = this.displayedTeams();
+      const uniqueAcross = this.activeMode()?.uniqueAcross !== false;
+      const currentEntry = entries.find((e) => e.baseTeam.slotKey === slotKey);
+      const currentSlotHeroId = currentEntry?.team.heroes.find(
+        (h) => h.pick.hid === originalHeroId || currentEntry.heroSwapOriginalIds[h.pick.hid] === originalHeroId,
+      )?.pick.hid;
+      // Reject if subHeroId is already active in another slot of this team or any other team (when uniqueAcross).
+      for (const entry of entries) {
+        const isSameTeam = entry.baseTeam.slotKey === slotKey;
+        if (!isSameTeam && !uniqueAcross) continue;
+        for (const h of entry.team.heroes) {
+          if (isSameTeam && h.pick.hid === currentSlotHeroId) continue;
+          if (h.pick.hid === subHeroId) return;
+        }
+      }
+    }
+    this.swappedHeroBySlot.update((prev) => {
+      const next = { ...prev };
+      if (subHeroId === null) {
+        delete next[key];
+      } else {
+        next[key] = subHeroId;
+      }
+      return next;
+    });
+  }
+
+  resetAllCustomizations(): void {
+    const prefix = `${this.swapContextPrefix()}:`;
+    this.swappedCompKeyBySlot.update((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    this.swappedHeroBySlot.update((prev) => {
+      const next: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    this.altDrawerSlotKey.set(null);
+  }
+
+  ownedHeroSummary(heroId: number): string {
+    const entry = this.store.roster()[heroId];
+    if (!entry) return 'Not in roster';
+    const inv = entry.inv || formatInvestment({ si: entry.si ?? null, furn: entry.furn ?? null, eng: entry.eng ?? null });
+    return inv ? `Yours: ${inv}` : 'Owned';
+  }
 
   readonly excludedHeroes = computed((): readonly { readonly id: number; readonly name: string }[] => {
     const names = this.heroNameById();
@@ -430,15 +719,26 @@ export class LineupRecommenderPageComponent {
   teamSubstituteHints(
     team: RecommendedTeam,
   ): readonly {
+    readonly missingHeroId: number;
     readonly missingName: string;
-    readonly subs: readonly { readonly heroName: string; readonly reason: string }[];
+    readonly subs: readonly { readonly heroId: number; readonly heroName: string; readonly reason: string }[];
   }[] {
+    const uniqueAcross = this.activeMode()?.uniqueAcross !== false;
+    const usedIds = new Set<number>(
+      uniqueAcross
+        ? this.displayedTeams().flatMap((e) => e.team.heroes.map((h) => h.pick.hid))
+        : team.heroes.map((h) => h.pick.hid),
+    );
     return team.heroes
       .filter((h) => h.status === 'missing' && h.suggestedSubstitutes.length > 0)
       .map((h) => ({
+        missingHeroId: h.pick.hid,
         missingName: this.heroDisplayName(h),
-        subs: h.suggestedSubstitutes.map((s) => ({ heroName: s.heroName, reason: s.reason })),
-      }));
+        subs: h.suggestedSubstitutes
+          .filter((s) => !usedIds.has(s.heroId))
+          .map((s) => ({ heroId: s.heroId, heroName: s.heroName, reason: s.reason })),
+      }))
+      .filter((hint) => hint.subs.length > 0);
   }
 
   isInferredSource(source: RecommendedHeroSlot['collectionSource']): boolean {
@@ -533,7 +833,7 @@ export class LineupRecommenderPageComponent {
     const name = this.heroDisplayName(slot);
     const reqInv = formatInvestment(slot.investmentTarget.inv);
     const minInv = formatInvestment(slot.investmentTarget.minViableInv);
-    const parts = [name];
+    const lines = [name];
     if (reqInv) {
       const inferred = slot.investmentTarget.source === 'mode'
         ? ' (mode consensus)'
@@ -544,27 +844,27 @@ export class LineupRecommenderPageComponent {
             : slot.investmentTarget.source === 'class'
               ? ` (inferred from ${slot.investmentTarget.sourceDetail ?? 'similar heroes'})`
               : '';
-      parts.push(`Target: ${reqInv}${inferred}`);
-      if (minInv && minInv !== reqInv) parts.push(`Min viable: ${minInv}`);
+      lines.push(`Target: ${reqInv}${inferred}`);
+      if (minInv && minInv !== reqInv) lines.push(`Min viable: ${minInv}`);
     }
     if (slot.isMerc) {
-      parts.push('Recommended mercenary');
+      lines.push('Status: Recommended mercenary');
     } else if (slot.status === 'missing') {
-      parts.push('Not in your roster');
+      lines.push('Status: Not in your roster');
       if (slot.suggestedSubstitutes.length > 0) {
-        parts.push(
+        lines.push(
           `Subs: ${slot.suggestedSubstitutes.map((s) => `${s.heroName} (${s.reason})`).join(', ')}`,
         );
       }
     } else if (slot.status === 'under') {
       const ownedInv = slot.ownedEntry?.inv || '';
-      const bp = slot.missingBreakpoints.length ? ` [missing ${slot.missingBreakpoints.join(', ')}]` : '';
-      parts.push((ownedInv ? `Yours: ${ownedInv}` : 'Under target') + bp);
+      const bp = slot.missingBreakpoints.length ? ` (missing ${slot.missingBreakpoints.join(', ')})` : '';
+      lines.push((ownedInv ? `Yours: ${ownedInv}` : 'Status: Under target') + bp);
     } else {
       const ownedInv = slot.ownedEntry?.inv || '';
-      parts.push(ownedInv && ownedInv !== reqInv ? `Yours: ${ownedInv}` : 'Ready in your roster');
+      lines.push(ownedInv && ownedInv !== reqInv ? `Yours: ${ownedInv}` : 'Status: Ready in your roster');
     }
-    return parts.join(' · ');
+    return lines.join('\n');
   }
 
   teamStatusLabel(team: RecommendedTeam): string {

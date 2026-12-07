@@ -45,6 +45,10 @@ export const APP_ROUTES: Routes = [
     loadComponent: () => import('./features/lineups/pages/lineup-detail-page.component').then((m) => m.LineupDetailPageComponent),
   },
   {
+    path: 'lineups',
+    loadComponent: () => import('./features/lineups/pages/lineups-by-ids-page.component').then((m) => m.LineupsByIdsPageComponent),
+  },
+  {
     path: 'import-helper',
     redirectTo: 'submit/from-image',
     pathMatch: 'full',

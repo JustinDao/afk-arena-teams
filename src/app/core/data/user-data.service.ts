@@ -229,6 +229,28 @@ export class UserDataService {
     return this.mapSubmissionRow(row, authors);
   }
 
+  /** Fetches multiple lineups by ID in a single query, preserving the requested ID order. */
+  async loadSubmissionsByIds(ids: readonly number[]): Promise<readonly Submission[]> {
+    const uniqueIds = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+    if (!supabase || uniqueIds.length === 0) return [];
+    let response = await supabase.from('submissions')
+      .select(UserDataService.SUBMISSION_SELECT_WITH_RECOMMENDATIONS)
+      .in('id', uniqueIds);
+    let rows = (response.data ?? []) as unknown as DatabaseSubmissionRow[];
+    if (response.error && (this.isMissingCollectionRecommendationColumn(response.error) || response.error.message.includes('result_damage'))) {
+      const legacyResponse = await supabase.from('submissions')
+        .select(UserDataService.SUBMISSION_SELECT_LEGACY)
+        .in('id', uniqueIds);
+      if (legacyResponse.error) throw new Error(`Could not load lineups: ${legacyResponse.error.message}`);
+      rows = (legacyResponse.data ?? []) as unknown as DatabaseSubmissionRow[];
+    } else if (response.error) {
+      throw new Error(`Could not load lineups: ${response.error.message}`);
+    }
+    const authors = await this.loadSubmissionAuthors();
+    const byId = new Map(rows.map((row) => [row.id, this.mapSubmissionRow(row, authors)]));
+    return uniqueIds.map((id) => byId.get(id)).filter((s): s is Submission => s !== undefined);
+  }
+
   private mapFormationRow(formation: DatabaseSubmissionRow['formations'][number]): Formation {
     return {
       key: formation.slot_key,

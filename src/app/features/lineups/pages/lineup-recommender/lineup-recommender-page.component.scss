@@ -254,17 +254,24 @@
 
 .board-header {
   display: flex;
-  flex-wrap: wrap;
   width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-2);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
   padding-inline: var(--app-space-1);
 }
 
-.board-title-wrap {
+.board-header-top {
   display: flex;
+  width: 100%;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+}
+
+.board-header-status {
+  display: flex;
   align-items: center;
   gap: var(--app-space-2);
 }
@@ -546,16 +553,6 @@
   color: var(--app-error);
 }
 
-.board-note {
-  margin: 0;
-  color: var(--app-muted);
-  font-size: 0.78rem;
-  line-height: 1.45;
-  text-align: left;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
 .board--empty .board-note {
   text-align: center;
 }
@@ -572,4 +569,40 @@
 .sub-hint {
   margin: 0;
   color: var(--app-ink);
+}
+
+.sub-hint + .sub-hint {
+  margin-top: 3px;
+}
+
+.sub-hint-link {
+  display: inline;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-primary);
+  font: inherit;
+  line-height: inherit;
+  font-weight: 600;
+  vertical-align: baseline;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tag.sub-tag {
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+}
+
+.board.swapped {
+  border-color: color-mix(in srgb, var(--app-primary) 75%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-primary) 35%, transparent);
+}
+
+.hero.hero-swapped {
+  border-color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
 }

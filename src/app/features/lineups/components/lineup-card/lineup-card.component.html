@@ -30,34 +30,63 @@
 
   <div class="boards">
     @for (formation of row().submission.forms; track formation.key; let formIndex = $index) {
-      <div class="board" [class.run]="isRunable(formIndex)">
-        @if (row().submission.forms.length > 1) {
-          <p class="board-label">
-            {{ formation.label }}
-            @if (formation.heroes.length === 0) { · Team omitted }
-            @else if (formation.heroes.length < 5) { · {{ formation.heroes.length }}/5 heroes }
-            @if (row().submission.mode === 'nightmare-corridor' && formation.timeSeconds !== null) {
-              · {{ killTimeLabel(formation.timeSeconds) }}
+      @let subs = substitutesFor(formation);
+      @let previewIdx = previewedSubIndex(formation);
+      @let activeForm = displayedFormation(formation);
+      <div class="board" [class.run]="isRunable(formIndex)" [class.previewing]="previewIdx !== null">
+        @if (row().submission.forms.length > 1 || (!hideActions() && subs.length > 0)) {
+          <div class="board-header">
+            <p class="board-label">
+              @if (row().submission.forms.length > 1) {
+                {{ formation.label }}
+              } @else {
+                Primary formation
+              }
+              @if (activeForm.heroes.length === 0) { · Team omitted }
+              @else if (activeForm.heroes.length < 5) { · {{ activeForm.heroes.length }}/5 heroes }
+              @if (row().submission.mode === 'nightmare-corridor' && activeForm.timeSeconds !== null) {
+                · {{ killTimeLabel(activeForm.timeSeconds) }}
+              }
+              @if (row().submission.mode === 'cursed-realm' && activeForm.damage) {
+                · {{ damageLabel(activeForm.damage) }}
+              }
+              {{ isRunable(formIndex) ? ' (you can run this)' : '' }}
+            </p>
+            @if (!hideActions() && subs.length > 0) {
+              <button
+                type="button"
+                class="sub-pill"
+                [attr.aria-label]="'View ' + countLabel(subs.length, 'substitute') + ' for ' + formation.label"
+                (click)="openSubstitutesDrawer(formIndex)"
+              >+{{ subs.length }} {{ subs.length === 1 ? 'sub' : 'subs' }}</button>
             }
-            {{ isRunable(formIndex) ? ' (you can run this)' : '' }}
-          </p>
+          </div>
+        }
+        @if (previewIdx !== null) {
+          <div class="preview-banner">
+            <span>Viewing <strong>{{ substituteDisplayLabel(activeForm, previewIdx, formation) }}</strong></span>
+            @if (!hideActions()) {
+              <button type="button" class="preview-reset" (click)="previewSubstitute(formation, null)">Reset</button>
+            }
+          </div>
         }
         <div class="hero-formation" [class.front-right]="lineupView.orientation() === 'front-right'">
           @for (rowSize of layout; track $index; let rowIndex = $index) {
             <div class="hero-row" [class.back]="rowIndex > 0">
-              @for (hero of formation.heroes.slice(rowIndex === 0 ? 0 : 2, rowIndex === 0 ? 2 : 5); track hero.hid; let heroIndex = $index) {
+              @for (hero of activeForm.heroes.slice(rowIndex === 0 ? 0 : 2, rowIndex === 0 ? 2 : 5); track hero.hid; let heroIndex = $index) {
+                @let resolvedHero = resolveBoardHeroDisplay(hero, formation, previewIdx !== null);
                 <div
                   class="hero"
                   [class.ok]="heroStatus(formIndex, rowIndex === 0 ? heroIndex : heroIndex + 2) === 'ok'"
                   [class.under]="heroStatus(formIndex, rowIndex === 0 ? heroIndex : heroIndex + 2) === 'under'"
                   [class.missing]="heroStatus(formIndex, rowIndex === 0 ? heroIndex : heroIndex + 2) === 'missing'"
                   [style.--hero-faction-color]="heroFactionColor(hero, hero.hid)"
-                  [attr.title]="heroSummary(hero, heroStatus(formIndex, rowIndex === 0 ? heroIndex : heroIndex + 2))"
+                  [attr.title]="heroSummary({ hid: hero.hid, name: hero.name, inv: resolvedHero.inv, ascension: resolvedHero.ascension }, heroStatus(formIndex, rowIndex === 0 ? heroIndex : heroIndex + 2)) + (resolvedHero.isTierRecommended ? ' · Recommended investment (from tier list)' : '')"
                 >
                   <span class="hero-portrait">
-                    <app-hero-icon [name]="hero.name ?? heroName(hero.hid)" [imageUrl]="hero.iconUrl ?? null" size="large" [ascension]="hero.ascension" [investment]="hero.inv" />
-                    @if (formation.spHeroId === hero.hid) { <i class="sp-tag" title="SP skill enabled">SP</i> }
-                    @if (hero.merc && row().submission.mode !== 'twisted-realm') { <i class="tag" [class.below-sp]="formation.spHeroId === hero.hid">merc</i> }
+                    <app-hero-icon [name]="hero.name ?? heroName(hero.hid)" [imageUrl]="hero.iconUrl ?? null" size="large" [ascension]="resolvedHero.ascension" [investment]="resolvedHero.inv" />
+                    @if (activeForm.spHeroId === hero.hid) { <i class="sp-tag" title="SP skill enabled">SP</i> }
+                    @if (hero.merc && row().submission.mode !== 'twisted-realm') { <i class="tag" [class.below-sp]="activeForm.spHeroId === hero.hid">merc</i> }
                   </span>
                   @if (hero.collection; as collection) {
                     <span class="collection-tag" [attr.title]="collectionSummary(collection)">
@@ -78,19 +107,19 @@
             </div>
           }
         </div>
-        @if (formation.beast) {
+        @if (activeForm.beast) {
           <div class="beast">
             <app-pet-badge
-              [name]="formation.beast"
-              [imageUrl]="formation.petIconUrl ?? null"
-              [level]="formation.petLevel"
-              [tone]="petTone(formation.beast)"
-              [title]="formation.beast"
+              [name]="activeForm.beast"
+              [imageUrl]="activeForm.petIconUrl ?? null"
+              [level]="activeForm.petLevel"
+              [tone]="petTone(activeForm.beast)"
+              [title]="activeForm.beast"
             />
           </div>
         }
-        @if (formation.notes) {
-          <p class="board-note">{{ formation.notes }}</p>
+        @if (activeForm.notes) {
+          <p class="board-note">{{ activeForm.notes }}</p>
         }
       </div>
     }
@@ -111,4 +140,136 @@
       · @if (row().submission.mode === 'twisted-realm') { RC level } @else { Hero level } {{ row().submission.heroLevel }}
     }
   </p>
+
+  @if (!hideActions() && activeDrawerContext(); as ctx) {
+    @let activePreviewIdx = previewedSubIndex(ctx.primary);
+    <div class="overlay sub-drawer-backdrop" (click)="closeSubstitutesDrawer()">
+      <aside
+        class="sub-drawer"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="ctx.primary.label + ' substitutes'"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="sub-drawer-header">
+          <div>
+            <h4>{{ ctx.primary.label }} — Substitutes</h4>
+            <p class="sub-drawer-subtitle">{{ countLabel(ctx.subs.length, 'substitute') }} submitted · changed heroes highlighted</p>
+          </div>
+          <button type="button" class="sub-drawer-close" aria-label="Close substitutes drawer" (click)="closeSubstitutesDrawer()">✕</button>
+        </header>
+
+        <div class="sub-drawer-body">
+          <p class="sub-drawer-section">Primary formation</p>
+          <div class="sub-card pinned" [class.selected]="activePreviewIdx === null">
+            <div class="sub-card-head">
+              <span class="sub-card-title">
+                <strong>Primary</strong>
+                @if (row().submission.mode === 'nightmare-corridor' && ctx.primary.timeSeconds !== null) {
+                  · <span class="sub-metric">{{ killTimeLabel(ctx.primary.timeSeconds) }}</span>
+                }
+                @if (row().submission.mode === 'cursed-realm' && ctx.primary.damage) {
+                  · <span class="sub-metric">{{ damageLabel(ctx.primary.damage) }}</span>
+                }
+              </span>
+              <button
+                type="button"
+                class="sub-action-btn"
+                [class.active]="activePreviewIdx === null"
+                [attr.aria-label]="activePreviewIdx === null ? 'Primary currently previewed on board' : 'Preview primary formation on board'"
+                (click)="previewSubstitute(ctx.primary, null)"
+              >{{ activePreviewIdx === null ? '✓' : 'Preview' }}</button>
+            </div>
+
+            <div class="sub-heroes-row">
+              @for (hero of ctx.primary.heroes; track hero.hid) {
+                <div class="sub-hero" [attr.title]="heroSummary(hero, '')">
+                  <span class="hero-portrait">
+                    <app-hero-icon [name]="hero.name ?? heroName(hero.hid)" [imageUrl]="hero.iconUrl ?? null" size="medium" [ascension]="hero.ascension" [investment]="hero.inv" />
+                    @if (ctx.primary.spHeroId === hero.hid) { <i class="sp-tag" title="SP skill enabled">SP</i> }
+                  </span>
+                  <span class="sub-hero-name">{{ hero.name ?? heroName(hero.hid) }}</span>
+                </div>
+              }
+            </div>
+
+            @if (ctx.primary.beast) {
+              <div class="sub-pet-row">
+                <app-pet-badge
+                  [name]="ctx.primary.beast"
+                  [imageUrl]="ctx.primary.petIconUrl ?? null"
+                  [level]="ctx.primary.petLevel"
+                  [tone]="petTone(ctx.primary.beast)"
+                  [title]="ctx.primary.beast"
+                />
+              </div>
+            }
+          </div>
+
+          <p class="sub-drawer-section">Substitutes ({{ ctx.subs.length }})</p>
+          @for (sub of ctx.subs; track sub.key + '-' + $index; let subIdx = $index) {
+            <div class="sub-card" [class.selected]="activePreviewIdx === subIdx">
+              <div class="sub-card-head">
+                <span class="sub-card-title">
+                  <strong>{{ substituteDisplayLabel(sub, subIdx, ctx.primary) }}</strong>
+                  @if (row().submission.mode === 'nightmare-corridor' && sub.timeSeconds !== null) {
+                    · <span class="sub-metric">{{ killTimeLabel(sub.timeSeconds) }}</span>
+                  }
+                  @if (row().submission.mode === 'cursed-realm' && sub.damage) {
+                    · <span class="sub-metric">{{ damageLabel(sub.damage) }}</span>
+                  }
+                </span>
+                <button
+                  type="button"
+                  class="sub-action-btn"
+                  [class.active]="activePreviewIdx === subIdx"
+                  [attr.aria-label]="activePreviewIdx === subIdx ? 'Currently previewed on board' : 'Preview ' + substituteDisplayLabel(sub, subIdx, ctx.primary) + ' on board'"
+                  (click)="previewSubstitute(ctx.primary, activePreviewIdx === subIdx ? null : subIdx)"
+                >{{ activePreviewIdx === subIdx ? '✓' : 'Preview' }}</button>
+              </div>
+
+              <div class="sub-heroes-row">
+                @for (hero of sub.heroes; track hero.hid) {
+                  @let isChanged = !ctx.primaryHeroIds.has(hero.hid);
+                  @let resolvedSub = resolveSubHeroDisplay(hero, ctx.primary);
+                  <div class="sub-hero" [class.changed]="isChanged" [attr.title]="subHeroSummary(hero, ctx.primary, isChanged)">
+                    <span class="hero-portrait">
+                      <app-hero-icon [name]="hero.name ?? heroName(hero.hid)" [imageUrl]="hero.iconUrl ?? null" size="medium" [ascension]="resolvedSub.ascension" [investment]="resolvedSub.inv" />
+                      @if (sub.spHeroId === hero.hid) { <i class="sp-tag" title="SP skill enabled">SP</i> }
+                      @if (hero.merc && row().submission.mode !== 'twisted-realm') { <i class="tag" [class.below-sp]="sub.spHeroId === hero.hid">merc</i> }
+                    </span>
+                    <span class="sub-hero-name">{{ hero.name ?? heroName(hero.hid) }}</span>
+                    @if (hero.collection; as collection) {
+                      @if (collectionIcon(collection); as iconUrl) {
+                        <img class="sub-collection-mini" [src]="iconUrl" [alt]="collection.name" [title]="collectionSummary(collection)">
+                      }
+                    }
+                  </div>
+                }
+              </div>
+
+              @if (sub.beast) {
+                <div class="sub-pet-row" [class.changed-pet]="sub.beast !== ctx.primary.beast">
+                  <app-pet-badge
+                    [name]="sub.beast"
+                    [imageUrl]="sub.petIconUrl ?? null"
+                    [level]="sub.petLevel"
+                    [tone]="petTone(sub.beast)"
+                    [title]="sub.beast"
+                  />
+                  @if (sub.beast !== ctx.primary.beast) {
+                    <span class="sub-pet-changed">Pet swap</span>
+                  }
+                </div>
+              }
+
+              @if (sub.notes) {
+                <p class="sub-card-note">{{ sub.notes }}</p>
+              }
+            </div>
+          }
+        </div>
+      </aside>
+    </div>
+  }
 </article>

@@ -124,6 +124,20 @@ h3 {
   box-shadow: inset 0 0 0 1px var(--app-success);
 }
 
+.board.previewing {
+  border-color: color-mix(in srgb, var(--app-primary) 75%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-primary) 35%, transparent);
+}
+
+.board-header {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+}
+
 .board-label {
   align-self: flex-start;
   margin: 0;
@@ -131,6 +145,50 @@ h3 {
   color: var(--app-muted);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.sub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--app-primary) 42%, var(--app-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-primary) 12%, var(--app-panel));
+  color: var(--app-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.sub-pill:hover {
+  border-color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 22%, var(--app-panel));
+}
+
+.preview-banner {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  padding: 4px 8px;
+  border-radius: var(--app-radius-sm);
+  background: color-mix(in srgb, var(--app-primary) 13%, var(--app-panel));
+  color: var(--app-primary);
+  font-size: 0.74rem;
+}
+
+.preview-reset {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .hero-formation {
@@ -307,20 +365,6 @@ h3 {
   background: var(--app-panel-variant);
   font-size: 0.85rem;
   line-height: 1.5;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.board-note {
-  width: 100%;
-  margin: var(--app-space-1) 0 0;
-  padding: var(--app-space-2);
-  border-left: 2px solid var(--app-line);
-  border-radius: 0 var(--app-radius-sm) var(--app-radius-sm) 0;
-  background: var(--app-panel);
-  color: var(--app-muted);
-  font-size: 0.78rem;
-  line-height: 1.45;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

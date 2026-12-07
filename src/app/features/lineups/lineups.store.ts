@@ -1299,6 +1299,26 @@ export class LineupsStore {
     return this.evaluateSubmission(submission, {}, {}, null, false, false, this.votesSignal(), 'all');
   }
 
+  async loadSubmissionsByIds(ids: readonly number[]): Promise<readonly EvaluatedSubmission[]> {
+    const uniqueIds = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+    if (uniqueIds.length === 0) return [];
+    const byId = new Map<number, EvaluatedSubmission>();
+    const missingIds: number[] = [];
+    for (const id of uniqueIds) {
+      const cached = this.evaluatedSubmission(id);
+      if (cached) byId.set(id, cached);
+      else missingIds.push(id);
+    }
+    if (missingIds.length > 0 && this.data.configured) {
+      const fetched = await this.data.loadSubmissionsByIds(missingIds);
+      const votes = this.votesSignal();
+      for (const sub of fetched) {
+        byId.set(sub.id, this.evaluateSubmission(sub, {}, {}, null, false, false, votes, 'all'));
+      }
+    }
+    return uniqueIds.map((id) => byId.get(id)).filter((row): row is EvaluatedSubmission => row !== undefined);
+  }
+
   async shareLineup(id: number): Promise<void> {
     const url = `${location.origin}/lineup/${id}`;
     try {

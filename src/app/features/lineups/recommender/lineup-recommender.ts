@@ -100,6 +100,7 @@ export interface RecommendedTeam {
   readonly ownedPetLevel: number | null;
   readonly runnable: boolean;
   readonly score: number;
+  readonly alternativeTeams?: readonly RecommendedTeam[];
 }
 
 export interface RecommendedMercenary {
@@ -565,6 +566,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
   let chosenCandidates: CompCandidate[] = [];
   const emptySlots: { key: string; label: string }[] = [];
   let expectedTeamCount = 0;
+  const slotCandidatePoolByKey = new Map<string, readonly CompCandidate[]>();
 
   const isVariableMode = Boolean(mode.variable);
   const uniqueAcross = mode.uniqueAcross !== false;
@@ -668,6 +670,9 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       slotKey: `team-${index + 1}`,
       slotLabel: `Team ${index + 1}`,
     }));
+    for (const cand of chosenCandidates) {
+      slotCandidatePoolByKey.set(cand.slotKey, prunedBase);
+    }
 
     for (let i = chosenCandidates.length; i < desiredCount; i++) {
       emptySlots.push({ key: `team-${i + 1}`, label: `Team ${i + 1}` });
@@ -729,6 +734,9 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         ),
       );
       return pruneCandidates(candidates, MAX_CANDIDATES_PER_SLOT);
+    });
+    slotDefs.forEach((slotDef, idx) => {
+      slotCandidatePoolByKey.set(slotDef.key, perSlotCandidates[idx]);
     });
 
     const solved = solveNamedSlots(perSlotCandidates, maxMercs);
@@ -993,7 +1001,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         collectionSummary[assignment.status] += 1;
       }
 
-      const suggestedSubstitutes = status === 'missing'
+      const suggestedSubstitutes = (status === 'missing' || status === 'under')
         ? inferSubstitutesForMissingHero(cand.heroIds, hero.hid, cand.slotKey)
         : [];
 
@@ -1029,6 +1037,85 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       }
     }
 
+    // Collect up to 8 conflict-free alternative comps for this slot so users can swap a single boss
+    // without scrambling the rest of the recommended set.
+    const otherUsedHeroIds = new Set<number>();
+    const otherUsedPetIds = new Set<number>();
+    let otherMercCount = 0;
+    chosenCandidates.forEach((other, otherIdx) => {
+      if (otherIdx === teamIdx) return;
+      for (const hid of other.heroIds) otherUsedHeroIds.add(hid);
+      if (other.petId !== null) otherUsedPetIds.add(other.petId);
+      if (other.mercHeroId !== null) otherMercCount += 1;
+    });
+
+    const pool = slotCandidatePoolByKey.get(cand.slotKey) ?? [];
+    const altByCompKey = new Map<string, CompCandidate>();
+    for (const alt of pool) {
+      if (alt.comp.compKey === cand.comp.compKey) continue;
+      if (alt.mercHeroId !== null && otherMercCount >= maxMercs) continue;
+      if (uniqueAcross && hasConflict(alt, otherUsedHeroIds, otherUsedPetIds)) continue;
+      const prev = altByCompKey.get(alt.comp.compKey);
+      if (!prev || alt.score > prev.score) {
+        altByCompKey.set(alt.comp.compKey, alt);
+      }
+    }
+
+    const alternativeTeams: RecommendedTeam[] = [...altByCompKey.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((alt) => {
+        const altFormation = buildSynthesizedFormation(alt.comp, alt.mercHeroId);
+        const altHeroes: RecommendedHeroSlot[] = alt.comp.heroes.map((hero, heroIdx) => {
+          const gap = alt.heroGaps[heroIdx];
+          const isMerc = alt.mercHeroId === hero.hid;
+          const status: HeroStatus | 'merc' = isMerc ? 'merc' : gap.status;
+          return {
+            pick: altFormation.heroes[heroIdx],
+            status,
+            isMerc,
+            ownedEntry: roster[hero.hid] ?? null,
+            investmentTarget: hero.target,
+            missingBreakpoints: isMerc ? [] : gap.missingMajorBreakpoints,
+            belowMinViable: isMerc ? false : gap.belowMinViable,
+            suggestedSubstitutes: (status === 'missing' || status === 'under')
+              ? inferSubstitutesForMissingHero(alt.heroIds, hero.hid, cand.slotKey)
+              : [],
+            collectionAssignment: {
+              slotKey: `alt:${cand.slotKey}:${heroIdx}`,
+              status: 'none' as const,
+              target: hero.collection,
+              assigned: null,
+              assignedLevel: null,
+              targetLevel: null,
+              matchedStats: [],
+              score: 0,
+            },
+            collectionSource: hero.collectionSource,
+            ...(hero.collectionSourceDetail ? { collectionSourceDetail: hero.collectionSourceDetail } : {}),
+          };
+        });
+        return {
+          compKey: alt.comp.compKey,
+          slotKey: cand.slotKey,
+          slotLabel: cand.slotLabel,
+          formation: altFormation,
+          sourceSubmission: alt.comp.representativeSubmission,
+          sourceSubmissionIds: alt.comp.sourceSubmissionIds,
+          sourceCount: alt.comp.submissionCount,
+          investmentCoverage: alt.comp.investmentCoverage,
+          heroes: altHeroes,
+          mercHeroId: alt.mercHeroId,
+          missingHeroIds: altHeroes.filter((h) => h.status === 'missing').map((h) => h.pick.hid),
+          underHeroIds: altHeroes.filter((h) => h.status === 'under').map((h) => h.pick.hid),
+          missingPet: alt.missingPet,
+          underPetLevel: alt.underPetLevel,
+          ownedPetLevel: alt.ownedPetLevel,
+          runnable: alt.runnable,
+          score: alt.score,
+        };
+      });
+
     return {
       compKey: cand.comp.compKey,
       slotKey: cand.slotKey,
@@ -1047,6 +1134,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       ownedPetLevel: cand.ownedPetLevel,
       runnable: cand.runnable,
       score: cand.score,
+      ...(alternativeTeams.length > 0 ? { alternativeTeams } : {}),
     };
   });
 

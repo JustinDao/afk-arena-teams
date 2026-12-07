@@ -289,44 +289,79 @@
           </p>
         }
 
+        @if (activeCustomizationCount() > 0) {
+          <div class="custom-banner" role="status">
+            <span>Customized {{ countLabel(activeCustomizationCount(), 'swap') }} in this recommendation.</span>
+            <button type="button" class="custom-reset-btn" (click)="resetAllCustomizations()">Reset all swaps</button>
+          </div>
+        }
+
         <div class="boards">
-          @for (team of rec.teams; track team.slotKey) {
-            <article class="board" [class.run]="team.runnable">
+          @for (entry of displayedTeams(); track entry.baseTeam.slotKey) {
+            @let team = entry.team;
+            @let swapCount = swapOptionCountFor(entry);
+            <article class="board" [class.run]="team.runnable" [class.swapped]="entry.isCompSwapped">
               <header class="board-header">
-                <div class="board-title-wrap">
+                <div class="board-header-top">
                   <h3 class="board-title">{{ team.slotLabel }}</h3>
+                  <div class="board-meta">
+                    @if (rec.modeSlug === 'nightmare-corridor' && team.formation.timeSeconds !== null) {
+                      <span class="metric">{{ formatKillTime(team.formation.timeSeconds) }}</span>
+                    }
+                    @if (rec.modeSlug === 'cursed-realm' && team.formation.damage) {
+                      <span class="metric">{{ formatDamage(team.formation.damage) }}</span>
+                    }
+                    @if (swapCount > 0) {
+                      <button
+                        type="button"
+                        class="alt-pill"
+                        [attr.aria-label]="'View substitutes and alternative teams for ' + team.slotLabel"
+                        (click)="openAltDrawer(entry.baseTeam.slotKey)"
+                      >Subs</button>
+                    }
+                    @if (team.sourceSubmissionIds.length > 1) {
+                      <a
+                        class="source-link"
+                        [routerLink]="['/lineups']"
+                        [queryParams]="{ ids: team.sourceSubmissionIds.join(',') }"
+                        [appTooltip]="'View all ' + countLabel(team.sourceSubmissionIds.length, 'source lineup') + ' (#' + team.sourceSubmissionIds.join(', #') + ')'"
+                      >{{ countLabel(team.sourceCount, 'lineup') }}</a>
+                    } @else {
+                      <a
+                        class="source-link"
+                        [routerLink]="['/lineup', team.sourceSubmission.id]"
+                        [appTooltip]="'View source submission #' + team.sourceSubmission.id"
+                      >Source #{{ team.sourceSubmission.id }}</a>
+                    }
+                  </div>
+                </div>
+                <div class="board-header-status">
                   <span class="status-badge" [class]="teamStatusTone(team)">{{ teamStatusLabel(team) }}</span>
                 </div>
-                <div class="board-meta">
-                  @if (rec.modeSlug === 'nightmare-corridor' && team.formation.timeSeconds !== null) {
-                    <span class="metric">{{ formatKillTime(team.formation.timeSeconds) }}</span>
-                  }
-                  @if (rec.modeSlug === 'cursed-realm' && team.formation.damage) {
-                    <span class="metric">{{ formatDamage(team.formation.damage) }}</span>
-                  }
-                  <a class="source-link" [routerLink]="['/lineup', team.sourceSubmission.id]" [appTooltip]="'Representative submission #' + team.sourceSubmission.id + ' (modeled from ' + countLabel(team.sourceCount, 'submission') + ')'">
-                    @if (team.sourceCount > 1) {
-                      {{ countLabel(team.sourceCount, 'lineup') }} · #{{ team.sourceSubmission.id }}
-                    } @else {
-                      Source #{{ team.sourceSubmission.id }}
-                    }
-                  </a>
-                </div>
               </header>
+
+              @if (entry.isCompSwapped) {
+                <div class="swapped-banner">
+                  <span>Swapped to alternative comp</span>
+                  <button type="button" class="swapped-reset" (click)="selectAlternativeTeam(entry.baseTeam.slotKey, null)">Reset</button>
+                </div>
+              }
 
               <div class="hero-formation" [class.front-right]="lineupView.orientation() === 'front-right'">
                 @for (rowSize of layout; track $index; let rowIndex = $index) {
                   <div class="hero-row" [class.back]="rowIndex > 0">
                     @for (slot of team.heroes.slice(rowIndex === 0 ? 0 : 2, rowIndex === 0 ? 2 : 5); track slot.pick.hid) {
+                      @let origName = entry.heroSwapOriginalNames[slot.pick.hid];
                       <div
                         class="hero"
                         [class.ok]="slot.status === 'ok'"
                         [class.merc]="slot.status === 'merc'"
                         [class.under]="slot.status === 'under'"
                         [class.missing]="slot.status === 'missing'"
+                        [class.hero-swapped]="!!origName"
                         [style.--hero-faction-color]="heroFactionColor(slot)"
                       >
-                        <span class="hero-portrait" [appTooltip]="heroTooltip(slot)">
+                        <span class="hero-portrait" [appTooltip]="origName ? heroTooltip(slot) + '\nSwapped in for ' + origName : heroTooltip(slot)">
                           <app-hero-icon
                             [name]="heroDisplayName(slot)"
                             [imageUrl]="slot.pick.iconUrl ?? null"
@@ -339,6 +374,8 @@
                           }
                           @if (slot.isMerc) {
                             <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" appTooltip="Recommended mercenary">merc</i>
+                          } @else if (origName) {
+                            <i class="tag sub-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" [appTooltip]="'Swapped in for ' + origName">sub</i>
                           }
                         </span>
 
@@ -394,11 +431,16 @@
               @let subHints = teamSubstituteHints(team);
               @if (subHints.length > 0) {
                 <div class="sub-hints">
-                  @for (hint of subHints; track hint.missingName) {
+                  @for (hint of subHints; track hint.missingHeroId) {
                     <p class="sub-hint">
                       Sub for <strong>{{ hint.missingName }}</strong>:
-                      @for (sub of hint.subs; track sub.heroName; let last = $last) {
-                        <span class="tip-underline" [appTooltip]="sub.reason">{{ sub.heroName }}</span>@if (!last) { or }
+                      @for (sub of hint.subs; track sub.heroId; let last = $last) {
+                        <button
+                          type="button"
+                          class="sub-hint-link"
+                          [appTooltip]="sub.reason + ' · Click to swap in'"
+                          (click)="applyHeroSubstitute(entry.baseTeam.slotKey, hint.missingHeroId, sub.heroId)"
+                        >{{ sub.heroName }}</button>@if (!last) { or }
                       }
                     </p>
                   }
@@ -421,6 +463,166 @@
             </article>
           }
         </div>
+
+        @if (activeAltDrawerContext(); as ctx) {
+          <div class="overlay alt-drawer-backdrop" (click)="closeAltDrawer()">
+            <aside
+              class="alt-drawer"
+              role="dialog"
+              aria-modal="true"
+              [attr.aria-label]="'Customize ' + ctx.entry.baseTeam.slotLabel"
+              (click)="$event.stopPropagation()"
+            >
+              <header class="alt-drawer-header">
+                <div>
+                  <h4>{{ ctx.entry.baseTeam.slotLabel }} — Substitutes</h4>
+                  <p class="alt-drawer-subtitle">Swap individual heroes or switch to a conflict-free team</p>
+                </div>
+                <button type="button" class="alt-drawer-close" aria-label="Close substitutes drawer" (click)="closeAltDrawer()">✕</button>
+              </header>
+
+              <div class="alt-drawer-body">
+                @if (ctx.heroSwapOptions.length > 0) {
+                  <p class="alt-drawer-section">Hero swaps</p>
+                  @for (opt of ctx.heroSwapOptions; track opt.originalHeroId) {
+                    <div class="alt-card">
+                      <div class="alt-card-head">
+                        <span class="alt-card-title">
+                          <strong>Replace {{ opt.originalName }}</strong>
+                          <span class="status-badge" [class]="opt.isMissing ? 'short' : 'warn'">
+                            {{ opt.swappedToId !== null ? 'Swapped' : opt.isMissing ? 'Missing' : 'Under-invested' }}
+                          </span>
+                        </span>
+                        @if (opt.swappedToId !== null) {
+                          <button
+                            type="button"
+                            class="alt-action-btn"
+                            (click)="applyHeroSubstitute(ctx.entry.baseTeam.slotKey, opt.originalHeroId, null)"
+                          >Reset</button>
+                        }
+                      </div>
+                      <div class="popover-list">
+                        @for (sub of opt.subs; track sub.heroId) {
+                          <button
+                            type="button"
+                            class="popover-item"
+                            [class.active]="sub.isActiveForThisSlot"
+                            [disabled]="sub.inUseElsewhere"
+                            (click)="applyHeroSubstitute(ctx.entry.baseTeam.slotKey, opt.originalHeroId, sub.isActiveForThisSlot ? null : sub.heroId)"
+                          >
+                            <app-hero-icon [name]="sub.heroName" size="small" />
+                            <span class="popover-item-text">
+                              <strong>{{ sub.heroName }}</strong>
+                              <small>{{ ownedHeroSummary(sub.heroId) }} · {{ sub.reason }}</small>
+                            </span>
+                            <span class="popover-action">{{ sub.isActiveForThisSlot ? 'Active ✓' : sub.inUseElsewhere ? 'In use' : 'Use' }}</span>
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+
+                @if (ctx.alternatives.length > 0 || ctx.entry.isCompSwapped) {
+                  <p class="alt-drawer-section">Recommended team</p>
+                  <div class="alt-card pinned" [class.selected]="!ctx.entry.isCompSwapped">
+                    <div class="alt-card-head">
+                      <span class="alt-card-title">
+                        <strong>Top pick</strong>
+                        @if (rec.modeSlug === 'nightmare-corridor' && ctx.entry.baseTeam.formation.timeSeconds !== null) {
+                          · <span class="alt-metric">{{ formatKillTime(ctx.entry.baseTeam.formation.timeSeconds) }}</span>
+                        }
+                        @if (rec.modeSlug === 'cursed-realm' && ctx.entry.baseTeam.formation.damage) {
+                          · <span class="alt-metric">{{ formatDamage(ctx.entry.baseTeam.formation.damage) }}</span>
+                        }
+                      </span>
+                      <button
+                        type="button"
+                        class="alt-action-btn"
+                        [class.active]="!ctx.entry.isCompSwapped"
+                        (click)="selectAlternativeTeam(ctx.entry.baseTeam.slotKey, null)"
+                      >{{ !ctx.entry.isCompSwapped ? 'Selected ✓' : 'Use top pick' }}</button>
+                    </div>
+                    <div class="alt-heroes-row">
+                      @for (slot of ctx.entry.baseTeam.heroes; track slot.pick.hid) {
+                        <div class="alt-hero" [class]="slot.status">
+                          <span class="hero-portrait">
+                            <app-hero-icon [name]="heroDisplayName(slot)" [imageUrl]="slot.pick.iconUrl ?? null" size="medium" [ascension]="heroDisplayAscension(slot)" [investment]="heroDisplayInvestment(slot)" />
+                            @if (ctx.entry.baseTeam.formation.spHeroId === slot.pick.hid) { <i class="sp-tag">SP</i> }
+                          </span>
+                          <span class="alt-hero-name">{{ heroDisplayName(slot) }}</span>
+                        </div>
+                      }
+                    </div>
+                    @if (ctx.entry.baseTeam.formation.beast) {
+                      <div class="alt-pet-row">
+                        <app-pet-badge
+                          [name]="ctx.entry.baseTeam.formation.beast"
+                          [imageUrl]="ctx.entry.baseTeam.formation.petIconUrl ?? null"
+                          [level]="ctx.entry.baseTeam.formation.petLevel"
+                          [tone]="petTone(ctx.entry.baseTeam.formation.beast)"
+                        />
+                      </div>
+                    }
+                  </div>
+
+                  <p class="alt-drawer-section">Conflict-free alternative teams ({{ ctx.alternatives.length }})</p>
+                  @for (alt of ctx.alternatives; track alt.compKey) {
+                    @let isPicked = ctx.entry.isCompSwapped && ctx.entry.team.compKey === alt.compKey;
+                    <div class="alt-card" [class.selected]="isPicked">
+                      <div class="alt-card-head">
+                        <span class="alt-card-title">
+                          <span class="status-badge" [class]="teamStatusTone(alt)">{{ teamStatusLabel(alt) }}</span>
+                          @if (rec.modeSlug === 'nightmare-corridor' && alt.formation.timeSeconds !== null) {
+                            <span class="alt-metric">{{ formatKillTime(alt.formation.timeSeconds) }}</span>
+                          }
+                          @if (rec.modeSlug === 'cursed-realm' && alt.formation.damage) {
+                            <span class="alt-metric">{{ formatDamage(alt.formation.damage) }}</span>
+                          }
+                          <span class="alt-sources">{{ countLabel(alt.sourceCount, 'lineup') }}</span>
+                        </span>
+                        <button
+                          type="button"
+                          class="alt-action-btn"
+                          [class.active]="isPicked"
+                          (click)="selectAlternativeTeam(ctx.entry.baseTeam.slotKey, isPicked ? null : alt.compKey)"
+                        >{{ isPicked ? 'Selected ✓' : 'Use team' }}</button>
+                      </div>
+                      <div class="alt-heroes-row">
+                        @for (slot of alt.heroes; track slot.pick.hid) {
+                          @let isChanged = !ctx.baseHeroIds.has(slot.pick.hid);
+                          <div class="alt-hero" [class]="slot.status" [class.changed]="isChanged">
+                            <span class="hero-portrait">
+                              <app-hero-icon [name]="heroDisplayName(slot)" [imageUrl]="slot.pick.iconUrl ?? null" size="medium" [ascension]="heroDisplayAscension(slot)" [investment]="heroDisplayInvestment(slot)" />
+                              @if (alt.formation.spHeroId === slot.pick.hid) { <i class="sp-tag">SP</i> }
+                              @if (slot.isMerc) { <i class="tag merc-tag" [class.below-sp]="alt.formation.spHeroId === slot.pick.hid">merc</i> }
+                            </span>
+                            <span class="alt-hero-name">{{ heroDisplayName(slot) }}</span>
+                          </div>
+                        }
+                      </div>
+                      @if (alt.formation.beast) {
+                        <div class="alt-pet-row">
+                          <app-pet-badge
+                            [name]="alt.formation.beast"
+                            [imageUrl]="alt.formation.petIconUrl ?? null"
+                            [level]="alt.formation.petLevel"
+                            [tone]="petTone(alt.formation.beast)"
+                          />
+                          @if (alt.missingPet) {
+                            <span class="pet-status short">Missing</span>
+                          } @else if (alt.underPetLevel && alt.ownedPetLevel !== null) {
+                            <span class="pet-status warn">Yours Lv. {{ alt.ownedPetLevel }}</span>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            </aside>
+          </div>
+        }
       }
       }
     }
