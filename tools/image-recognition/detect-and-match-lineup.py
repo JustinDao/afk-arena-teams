@@ -747,7 +747,7 @@ def assemble_ts_compact_7_teams(img):
                 fg_l = _fg_frac(x_left + round(2 * sx), outer_w)
                 fg_r = _fg_frac(x_right + sub_w - outer_w - round(2 * sx), outer_w)
                 fg_m = _fg_frac(x_mid + round(6 * sx), max(10, sub_w - round(12 * sx)))
-                if fg_l >= 0.45 and fg_r >= 0.45:
+                if (fg_l >= 0.45 and fg_r >= 0.38) or (fg_r >= 0.45 and fg_l >= 0.38):
                     slot_subs.append([x_left, sub_y, sub_w, sub_w])
                     slot_subs.append([x_right, sub_y, sub_w, sub_w])
                 elif fg_m >= 0.45 and fg_l < 0.45 and fg_r < 0.45:
@@ -1054,6 +1054,61 @@ def _match_theafkguys_chibi_pet(img, team, pet_meta):
         return None
     ranked = sorted((d, pid) for pid, d in best_by_pid.items())
     return ranked
+
+
+def _detect_theafkguys_pet_subs(img, team, pet_meta):
+    """Detect ordered chibi pet sub icons on the `pet: <icon> > <icon> / <icon>` row below each TheAFKGuys panel."""
+    if team.get("layout") != "theafkguys_ts_grid" or team.get("set_index", 0) != 0:
+        return []
+    templates = _load_pet_chibi_templates()
+    hbs = team.get("hero_boxes") or []
+    if not templates or not hbs:
+        return []
+    H, W = img.shape[:2]
+    sx, sy = W / 3577.0, H / 2986.0
+    tx0 = hbs[0][0]
+    ty_bot = hbs[0][1] + hbs[0][3]
+    sy0 = max(0, ty_bot + round(6 * sy))
+    sy1 = min(H, ty_bot + round(78 * sy))
+    sx1 = min(W, tx0 + round(650 * sx))
+    if sy1 <= sy0 + 10 or sx1 <= tx0 + 40:
+        return []
+    strip = img[sy0:sy1, tx0:sx1]
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    col_mask = (hsv[:, :, 1] > 35) & (hsv[:, :, 2] < 245)
+    non_white = (strip.min(axis=2) <= 230).astype(np.uint8)
+    nw_dil = cv2.dilate(non_white, np.ones((3, 3), np.uint8), iterations=1)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(nw_dil)
+    blobs = []
+    for lbl in range(1, num):
+        bx, by, bw, bh, area = stats[lbl]
+        if bw < round(18 * sx) or bh < round(22 * sy) or area < 250:
+            continue
+        if int(col_mask[labels == lbl].sum()) < 25:
+            continue
+        blobs.append((bx, by, bw, bh))
+    blobs.sort(key=lambda b: b[0])
+    out_slugs = []
+    for bx, by, bw, bh in blobs:
+        rx0 = max(0, bx - 2)
+        ry0 = max(0, by - 2)
+        rx1 = min(strip.shape[1], bx + bw + 2)
+        ry1 = min(strip.shape[0], by + bh + 2)
+        crop48 = _tight_white_bg_sprite(strip[ry0:ry1, rx0:rx1])
+        if crop48 is None:
+            continue
+        best_d, best_pid = 1e9, None
+        for pid, tpl in templates:
+            if pid not in pet_meta:
+                continue
+            d = _shift_tolerant_chibi_mse(crop48, tpl, max_shift=4)
+            if d < best_d:
+                best_d, best_pid = d, pid
+        if best_pid is not None and best_d <= 3600.0:
+            slug = pet_meta[best_pid]["slug"]
+            if slug not in out_slugs:
+                out_slugs.append(slug)
+    return out_slugs
 
 
 def _extract_theafkguys_variants(img, solved_teams, matcher, type_tensors, hero_meta, pet_meta):
@@ -2078,6 +2133,10 @@ def solve_teams(
                     else:
                         s_cand = s_rk[0]
                     sub_mse_cap = 3150.0 if (allowed_hero_slugs and hero_meta[s_cand["id"]]["slug"] in allowed_hero_slugs) else 2600.0
+                    if s_cand["mse"] >= sub_mse_cap and len(s_rk) > 1:
+                        best_raw = min(s_rk[:5], key=lambda x: x["mse"])
+                        if best_raw["mse"] < sub_mse_cap:
+                            s_cand = best_raw
                     if s_cand["mse"] < sub_mse_cap:
                         s_slug = hero_meta[s_cand["id"]]["slug"]
                         if s_slug not in opts:
@@ -2153,6 +2212,15 @@ def solve_teams(
                             for d, pid in chibi_ranked[:5]
                         ],
                     }
+                    if layout == "theafkguys_ts_grid" and team.get("set_index", 0) == 0:
+                        pet_row_slugs = _detect_theafkguys_pet_subs(img, team, pet_meta)
+                        if pet_row_slugs:
+                            opts = [pet_out["slug"]]
+                            for s in pet_row_slugs:
+                                if s not in opts:
+                                    opts.append(s)
+                            if len(opts) > 1:
+                                pet_out["options"] = opts
                 else:
                     p_info = pet_meta[best_pid]
                     pet_warning = (
@@ -4235,8 +4303,16 @@ def assemble_rakudayyy_ts_rows(img, model):
         ]
         if not sq:
             continue
-        top_y = min(b[1] for b in sq)
-        top_boxes = sorted([b for b in sq if abs(b[1] - top_y) < 35 * sy], key=lambda b: b[0])
+        # Pick the topmost y-cluster with >= 2 boxes (avoids stray header detections like "Team 6:")
+        sq_by_y = sorted(sq, key=lambda b: b[1])
+        y_clusters = []
+        for b in sq_by_y:
+            if not y_clusters or abs(b[1] - y_clusters[-1][0][1]) >= 35 * sy:
+                y_clusters.append([b])
+            else:
+                y_clusters[-1].append(b)
+        top_cluster = next((c for c in y_clusters if len(c) >= 2), y_clusters[0])
+        top_boxes = sorted(top_cluster, key=lambda b: b[0])
         if not top_boxes:
             continue
 
@@ -4248,9 +4324,9 @@ def assemble_rakudayyy_ts_rows(img, model):
         gaps = [
             top_boxes[i + 1][0] - top_boxes[i][0]
             for i in range(len(top_boxes) - 1)
-            if 112 * sx <= (top_boxes[i + 1][0] - top_boxes[i][0]) <= 146 * sx
+            if 118 * sx <= (top_boxes[i + 1][0] - top_boxes[i][0]) <= 146 * sx
         ]
-        stride = float(np.median(gaps)) if gaps else (132.5 * sx)
+        stride = max(131.0 * sx, float(np.median(gaps))) if gaps else (133.0 * sx)
         # Anchor x0: if the leftmost detected box is already near x~165..230, use it; else step back
         x0 = float(top_boxes[0][0])
         while x0 > 245 * sx:
@@ -4277,13 +4353,24 @@ def assemble_rakudayyy_ts_rows(img, model):
         hero_boxes = row6[:5]
         pet_box = row6[5]
         pet_alt_box = None
-        # Check for a 2nd pet portrait directly to the right of pet_box
+        # Check for a 2nd pet portrait directly to the right of pet_box (YOLO first, then pixel foreground fallback)
         for ti_b, tb in enumerate(top_boxes):
             if ti_b in used_top:
                 continue
             if pet_box[0] + 85 * sx <= tb[0] <= pet_box[0] + 150 * sx:
                 pet_alt_box = tb
                 break
+        if pet_alt_box is None:
+            alt_x = pet_box[0] + round(115 * sx)
+            alt_y, alt_w, alt_h = pet_box[1], pet_box[2], pet_box[3]
+            if alt_x + alt_w <= W and alt_y + alt_h <= H:
+                pad = max(6, round(8 * sx))
+                patch2 = img[alt_y + pad : alt_y + alt_h - pad, alt_x + pad : alt_x + alt_w - pad]
+                if patch2.size > 0:
+                    p2_std = float(cv2.cvtColor(patch2, cv2.COLOR_BGR2GRAY).std())
+                    fg2 = float((np.abs(patch2.astype(np.float32) - bg_med).max(axis=2) > 30.0).mean())
+                    if p2_std > 18.0 and fg2 > 0.35:
+                        pet_alt_box = [alt_x, alt_y, alt_w, alt_h]
 
         # Vertical subs directly under each of the 5 hero slots
         yolo_subs = [b for b in sq if b[1] >= top_y_med + 60 * sy]
