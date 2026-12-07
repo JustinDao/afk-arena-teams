@@ -1720,7 +1720,7 @@ def solve_teams(
             runner_mse = float(rks[1]["mse"])
             assigned_mse = float(choice["mse"])
             if (
-                top1_mse < 1000.0
+                top1_mse < 1800.0
                 and assigned_mse > top1_mse + 1200.0
                 and runner_mse / max(1.0, top1_mse) >= 2.0
             ):
