@@ -187,6 +187,7 @@ const SI40_COST_PROFILES: Readonly<Record<Si40Strategy, Si40CostProfile>> = {
 
 const CATEGORY_BUILD_COST: Readonly<Record<RecommendationCategory, number>> = {
   'standard-4f': 1.0,
+  dimensional: 1.2,
   'drago-lite': 1.8,
   'cele-hypo': 2.6,
   awakened: 3.4,
@@ -680,9 +681,10 @@ export function computeInvestmentRecommendationsV2(
 
   const heroesByCategory: Record<RecommendationCategory, HeroInvestmentRecV2[]> = {
     'standard-4f': [],
+    dimensional: [],
     'cele-hypo': [],
-    awakened: [],
     'drago-lite': [],
+    awakened: [],
     'dragon-highborn': [],
   };
   for (const rec of allHeroRecs) {

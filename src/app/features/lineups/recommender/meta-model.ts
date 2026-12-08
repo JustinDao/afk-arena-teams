@@ -132,6 +132,9 @@ export function classifyHeroCategory(hero: Hero | undefined): RecommendationCate
   if (faction === 'Lightbearer' || faction === 'Mauler' || faction === 'Wilder' || faction === 'Graveborn') {
     return 'standard-4f';
   }
+  if (faction === 'Dimensional') {
+    return 'dimensional';
+  }
   if (faction === 'Celestial' || faction === 'Hypogean') {
     return 'cele-hypo';
   }

@@ -433,9 +433,10 @@ export const UPCOMING_MODES = [] as const;
 
 export const RECOMMENDATION_CATEGORIES = [
   { key: 'standard-4f', label: '4F' },
+  { key: 'dimensional', label: 'Dimensional' },
   { key: 'cele-hypo', label: 'Cele / Hypo' },
-  { key: 'awakened', label: 'Awakened' },
   { key: 'drago-lite', label: 'Dragolite' },
+  { key: 'awakened', label: 'Awakened' },
   { key: 'dragon-highborn', label: 'Dragon Highborn' },
 ] as const;
 
