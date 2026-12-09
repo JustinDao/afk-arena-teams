@@ -31,10 +31,14 @@ import {
 } from '../../models';
 import { countLabel } from '../../plural';
 import {
+  assignCollectionsToLineup,
+  CollectionAssignmentRequest,
   CollectionAssignmentResult,
   CollectionMatchStatus,
+  normalizeHeroClass,
   resolveCatalogItem,
 } from '../../recommender/collection-matcher';
+import { buildCollectionModel, ModelInferenceSource } from '../../recommender/meta-model';
 import {
   LineupRecommendationResult,
   RECOMMENDED_LINEUP_MODE_SLUGS,
@@ -246,6 +250,12 @@ export class LineupRecommenderPageComponent {
     return `${rec.modeSlug}:${rec.target}:${this.selectedOptionIndex()}`;
   });
 
+  private readonly heroByIdMap = computed(() => new Map(this.store.heroes().map((h) => [h.id, h])));
+
+  private readonly collectionModel = computed(() =>
+    buildCollectionModel(this.store.submissions(), this.heroByIdMap()),
+  );
+
   /** Teams after applying any user-selected per-boss comp swaps and per-hero sub swaps. */
   readonly displayedTeams = computed((): readonly {
     readonly baseTeam: RecommendedTeam;
@@ -260,7 +270,10 @@ export class LineupRecommenderPageComponent {
     const compSwaps = this.swappedCompKeyBySlot();
     const heroSwaps = this.swappedHeroBySlot();
     const roster = this.store.roster();
-    const heroById = new Map(this.store.heroes().map((h) => [h.id, h]));
+    const heroById = this.heroByIdMap();
+    const collectionCatalog = this.store.collectionCatalog();
+    const collections = this.store.collections();
+    const collectionModel = this.collectionModel();
     const uniqueAcross = this.activeMode()?.uniqueAcross !== false;
 
     // First pass: resolve active team per slot so we know which heroes are already claimed.
@@ -282,7 +295,10 @@ export class LineupRecommenderPageComponent {
       }
     }
 
-    return activeTeams.map(({ baseTeam, activeTeam, isCompSwapped }) => {
+    let anyCustomization = false;
+
+    const draftEntries = activeTeams.map(({ baseTeam, activeTeam, isCompSwapped }) => {
+      if (isCompSwapped) anyCustomization = true;
       const heroSwapOriginalNames: Record<number, string> = {};
       const heroSwapOriginalIds: Record<number, number> = {};
       let anyHeroSwapped = false;
@@ -301,11 +317,45 @@ export class LineupRecommenderPageComponent {
         const subMeta = heroById.get(subHid);
         if (!subMeta) return slot;
         anyHeroSwapped = true;
+        anyCustomization = true;
         teamHeroIds.add(subHid);
         if (uniqueAcross) claimedHeroIds.add(subHid);
         const ownedEntry = roster[subHid] ?? null;
-        heroSwapOriginalNames[subHid] = this.heroDisplayName(slot);
+        const origName = this.heroDisplayName(slot);
+        heroSwapOriginalNames[subHid] = origName;
         heroSwapOriginalIds[subHid] = slot.pick.hid;
+
+        // Resolve data-driven collection target for the subbed hero:
+        // 1. Hero's own mode/global consensus collection
+        // 2. Replaced hero's collection if same class
+        // 3. Subbed hero's class consensus collection
+        let targetCol: CollectionSnapshot | null = null;
+        let colSource: ModelInferenceSource = 'none';
+        let colSourceDetail: string | undefined;
+
+        const fromHero = collectionModel.resolveWithSource(rec.modeSlug, subHid, collectionCatalog);
+        if (fromHero) {
+          targetCol = fromHero.snapshot;
+          colSource = fromHero.source;
+          colSourceDetail = fromHero.sourceDetail;
+        } else {
+          const origMeta = heroById.get(slot.pick.hid);
+          const subClass = normalizeHeroClass(subMeta.class);
+          const origClass = normalizeHeroClass(origMeta?.class);
+          if (subClass && subClass === origClass && slot.collectionAssignment.target) {
+            targetCol = slot.collectionAssignment.target;
+            colSource = 'sub';
+            colSourceDetail = origName;
+          } else {
+            const fromClass = collectionModel.resolveByClass(rec.modeSlug, subMeta, collectionCatalog);
+            if (fromClass) {
+              targetCol = fromClass.snapshot;
+              colSource = fromClass.source;
+              colSourceDetail = fromClass.sourceDetail;
+            }
+          }
+        }
+
         return {
           ...slot,
           pick: {
@@ -315,12 +365,19 @@ export class LineupRecommenderPageComponent {
             iconUrl: subMeta.iconUrl,
             faction: subMeta.faction ?? null,
             merc: false,
+            collection: targetCol,
           },
           status: 'ok' as const,
           isMerc: false,
           ownedEntry,
           missingBreakpoints: [],
           belowMinViable: false,
+          collectionSource: colSource,
+          collectionSourceDetail: colSourceDetail,
+          collectionAssignment: {
+            ...slot.collectionAssignment,
+            target: targetCol,
+          },
         };
       });
 
@@ -351,6 +408,52 @@ export class LineupRecommenderPageComponent {
         heroSwapOriginalIds,
       };
     });
+
+    if (!anyCustomization) return draftEntries;
+
+    // Re-run two-pass unique collection assignment across all displayed teams so swapped heroes
+    // and swapped alternative comps get accurate, conflict-free owned collection matches.
+    const directRequests: CollectionAssignmentRequest[] = [];
+    const inferredRequests: CollectionAssignmentRequest[] = [];
+    draftEntries.forEach((entry, teamIdx) => {
+      entry.team.heroes.forEach((slot, heroIdx) => {
+        const heroMeta = heroById.get(slot.pick.hid);
+        const req: CollectionAssignmentRequest = {
+          slotKey: `${teamIdx}:${heroIdx}`,
+          heroId: slot.pick.hid,
+          heroClass: normalizeHeroClass(heroMeta?.class),
+          target: slot.collectionAssignment.target ?? slot.pick.collection ?? null,
+        };
+        if (slot.collectionSource === 'sub' || slot.collectionSource === 'class') {
+          inferredRequests.push(req);
+        } else {
+          directRequests.push(req);
+        }
+      });
+    });
+
+    const assignedMap = new Map(assignCollectionsToLineup(directRequests, collections, collectionCatalog));
+    if (inferredRequests.length > 0) {
+      const usedIds = new Set<string>();
+      for (const res of assignedMap.values()) {
+        if (res.assigned) usedIds.add(res.assigned.id);
+      }
+      const remaining = collections.filter((c) => !usedIds.has(c.id));
+      for (const [k, v] of assignCollectionsToLineup(inferredRequests, remaining, collectionCatalog).entries()) {
+        assignedMap.set(k, v);
+      }
+    }
+
+    return draftEntries.map((entry, teamIdx) => ({
+      ...entry,
+      team: {
+        ...entry.team,
+        heroes: entry.team.heroes.map((slot, heroIdx) => {
+          const updated = assignedMap.get(`${teamIdx}:${heroIdx}`);
+          return updated ? { ...slot, collectionAssignment: updated } : slot;
+        }),
+      },
+    }));
   });
 
   readonly activeCustomizationCount = computed(() => {
