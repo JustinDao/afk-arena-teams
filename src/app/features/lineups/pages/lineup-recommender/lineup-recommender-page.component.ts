@@ -1008,7 +1008,9 @@ export class LineupRecommenderPageComponent {
     if (assignment.assigned) {
       const cat = resolveCatalogItem(catalog, assignment.assigned.catalogId, assignment.assigned.name);
       const id = assignment.assigned.catalogId ?? cat?.id;
-      return id !== undefined ? collectionIconUrlForNodes(id, assignment.assigned.nodes) : null;
+      return id !== undefined
+        ? collectionIconUrlForNodes(id, assignment.assigned.nodes, { includeLevelInMythicCount: true })
+        : null;
     }
     if (assignment.target) {
       const cat = resolveCatalogItem(catalog, assignment.target.catalogId, assignment.target.name);
