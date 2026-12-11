@@ -581,6 +581,119 @@ def assemble_row_5_col_team(img, norm_boxes, round_num=1):
     ]
 
 
+def assemble_ingame_formation_rows(img, norm_boxes):
+    """Flexible, resolution-agnostic detector for in-game AFK Arena Formation modal screenshots.
+
+    Works on any mobile/tablet/emulator screenshot (any resolution, aspect ratio, scroll offset,
+    and 2..7 visible teams) by clustering YOLO icon boxes into aligned 5-hero horizontal rows
+    and deriving each team's pet banner purely relative to Slot 0.
+    """
+    if not norm_boxes:
+        return []
+    H, W = img.shape[:2]
+    # Keep high-confidence square hero-sized detections (5%..16% of image width)
+    cands = [
+        (b, s)
+        for b, s in norm_boxes
+        if s >= 0.45
+        and W * 0.05 <= b[2] <= W * 0.16
+        and 0.80 <= (b[2] / max(1.0, float(b[3]))) <= 1.25
+    ]
+    if len(cands) < 10:
+        return []
+
+    med_w = float(np.median([b[2] for b, _ in cands]))
+    # Keep boxes close to the dominant hero portrait size
+    cands = [(b, s) for b, s in cands if 0.72 * med_w <= b[2] <= 1.32 * med_w]
+    if len(cands) < 10:
+        return []
+
+    # 1. Cluster detections into horizontal rows by y-center
+    cands.sort(key=lambda bs: bs[0][1] + bs[0][3] * 0.5)
+    y_rows = []
+    for bs in cands:
+        yc = bs[0][1] + bs[0][3] * 0.5
+        if not y_rows or abs(yc - float(np.mean([x[0][1] + x[0][3] * 0.5 for x in y_rows[-1]]))) > 0.45 * med_w:
+            y_rows.append([bs])
+        else:
+            y_rows[-1].append(bs)
+
+    # 2. For each row with >= 5 boxes, find the best evenly-spaced 5-box horizontal run
+    valid_rows = []
+    for row in y_rows:
+        if len(row) < 5:
+            continue
+        row_sorted = sorted(row, key=lambda bs: bs[0][0])
+        best_5 = None
+        best_score = -1e9
+        for start in range(len(row_sorted) - 4):
+            sub5 = row_sorted[start : start + 5]
+            xs = [b[0] + b[2] * 0.5 for b, _ in sub5]
+            gaps = [xs[i + 1] - xs[i] for i in range(4)]
+            med_gap = float(np.median(gaps))
+            # In-game formation rows have uniform hero-to-hero stride ~1.15x..1.65x portrait width
+            if not (1.12 * med_w <= med_gap <= 1.70 * med_w):
+                continue
+            max_jitter = max(abs(g - med_gap) for g in gaps)
+            if max_jitter > 0.25 * med_w:
+                continue
+            sc = sum(s for _, s in sub5) - (max_jitter / max(1.0, med_w))
+            if sc > best_score:
+                best_score = sc
+                best_5 = sub5
+        if best_5 is not None:
+            valid_rows.append(best_5)
+
+    if len(valid_rows) < 2:
+        return []
+
+    # 3. Verify rows share the same 5 column X-centers (filters out unrelated UI rows)
+    col_x_med = [
+        float(np.median([r[k][0][0] + r[k][0][2] * 0.5 for r in valid_rows]))
+        for k in range(5)
+    ]
+    aligned_rows = []
+    for r in valid_rows:
+        if all(abs((r[k][0][0] + r[k][0][2] * 0.5) - col_x_med[k]) <= 0.30 * med_w for k in range(5)):
+            aligned_rows.append(r)
+    if len(aligned_rows) < 2:
+        return []
+
+    aligned_rows.sort(key=lambda r: float(np.median([b[1] for b, _ in r])))
+    # Verify vertical spacing between consecutive rows looks like stacked team cards (1.5x..3.2x med_w)
+    row_ys = [float(np.median([b[1] for b, _ in r])) for r in aligned_rows]
+    v_gaps = [row_ys[i + 1] - row_ys[i] for i in range(len(row_ys) - 1)]
+    if not any(1.5 * med_w <= vg <= 3.2 * med_w for vg in v_gaps):
+        return []
+
+    # 4. Build normalized square hero boxes + relative top-left pet banner box per team
+    teams = []
+    hw = round(med_w)
+    for r_idx, r in enumerate(aligned_rows, 1):
+        ry_med = round(float(np.median([b[1] for b, _ in r])))
+        hero_boxes = [
+            [max(0, round(col_x_med[k] - hw * 0.5)), max(0, ry_med), hw, hw]
+            for k in range(5)
+        ]
+        x0, y0 = hero_boxes[0][0], hero_boxes[0][1]
+        # In-game Formations modal pet banner sits directly above-left of Hero 0 (~0.80x hero width)
+        pet_w = round(0.80 * hw)
+        pet_h = round(0.40 * hw)
+        pet_x = max(0, round(x0 - 1.00 * hw))
+        pet_y = max(0, round(y0 - 0.60 * hw))
+        teams.append(
+            {
+                "round": r_idx,
+                "layout": "ingame_formation_rows",
+                "hero_boxes": hero_boxes,
+                "coll_boxes": None,
+                "pet_box": None,
+                "pet_banner_box": [pet_x, pet_y, pet_w, pet_h],
+            }
+        )
+    return teams
+
+
 def assemble_staggered_teams(img, norm_boxes):
     H, W = img.shape[:2]
     scale = W / 1080.0
@@ -2103,7 +2216,7 @@ def solve_teams(
             )
             inv_result = (
                 None
-                if layout in ("ts_compact_7", "theafkguys_ts_grid", "abex_4x2_grid")
+                if layout in ("ts_compact_7", "theafkguys_ts_grid", "abex_4x2_grid", "ingame_formation_rows")
                 else detect_hero_investment(img, inv_box)
             )
 
@@ -2291,7 +2404,7 @@ def solve_teams(
 
             def _match_banner(box):
                 bx, by, bw, bh = box
-                pad = 6
+                pad = max(6, round(bw * 0.18)) if bw > 65 else 6
                 x0 = max(0, bx - pad)
                 y0 = max(0, by - pad)
                 x1 = min(W_img, bx + bw + pad)
@@ -5416,13 +5529,17 @@ def detect_and_assemble_teams_for_image(
         elif W >= 1000 and H <= 1150:
             teams_geom = assemble_row_5_col_team(img, norm, round_num=1)
         else:
-            if W >= 900 and H >= 1400:
-                norm = [
-                    (b, s)
-                    for b, s in norm
-                    if W * 0.24 <= b[0] <= W * 0.52 and b[2] <= round(98 * W / 1080.0)
-                ]
-            teams_geom = assemble_staggered_teams(img, norm)
+            ingame_teams = assemble_ingame_formation_rows(img, norm)
+            if ingame_teams:
+                teams_geom = ingame_teams
+            else:
+                if W >= 900 and H >= 1400:
+                    norm = [
+                        (b, s)
+                        for b, s in norm
+                        if W * 0.24 <= b[0] <= W * 0.52 and b[2] <= round(98 * W / 1080.0)
+                    ]
+                teams_geom = assemble_staggered_teams(img, norm)
 
     solved_teams = solve_teams(
         img,
