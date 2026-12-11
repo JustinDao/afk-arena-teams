@@ -4369,17 +4369,22 @@ def assemble_rakudayyy_ts_rows(img, model):
             m = int(grp.mean())
             if m > 0.08 * H:
                 divs.append(m)
-    bands = [
+    bands = []
+    if divs and divs[0] > 0.18 * H:
+        bands.append((round(0.10 * H), divs[0]))
+    bands.extend(
         (divs[i], divs[i + 1])
         for i in range(len(divs) - 1)
         if (divs[i + 1] - divs[i]) > 350 * sy
-    ]
+    )
     if divs and (H - divs[-1]) > 420 * sy:
         bands.append((divs[-1], H - round(100 * sy)))
     if not bands:
         return []
 
-    teams = []
+    # Pre-scan YOLO top rows across bands to compute a reliable sheet-wide hero stride
+    band_strides = []
+    band_cache = []
     for r_idx, (y0, y1) in enumerate(bands, 1):
         # Sample dark background in left margin of this band
         bg_patch = img[
@@ -4408,11 +4413,11 @@ def assemble_rakudayyy_ts_rows(img, model):
             for b in rl.boxes.xyxy.cpu().tolist()
         ]
         l_raw_s = rl.boxes.conf.cpu().tolist()
-        l_norm = normalize_yolo_boxes(l_raw_b, l_raw_s, img.shape, min_px=round(82 * sx))
+        l_norm = normalize_yolo_boxes(l_raw_b, l_raw_s, img.shape, min_px=round(76 * sx))
         sq = [
             b
             for b, _ in l_norm
-            if 82 * sx <= b[2] <= 125 * sx and 82 * sy <= b[3] <= 125 * sy
+            if 78 * sx <= b[2] <= 125 * sx and 78 * sy <= b[3] <= 125 * sy
         ]
         if not sq:
             continue
@@ -4428,21 +4433,34 @@ def assemble_rakudayyy_ts_rows(img, model):
         top_boxes = sorted(top_cluster, key=lambda b: b[0])
         if not top_boxes:
             continue
+        for i in range(len(top_boxes) - 1):
+            g = top_boxes[i + 1][0] - top_boxes[i][0]
+            if 108 * sx <= g <= 146 * sx:
+                band_strides.append(float(g))
+            elif 216 * sx <= g <= 292 * sx:
+                band_strides.append(float(g) / 2.0)
+        band_cache.append((r_idx, y0, y1, bg_med, sq, top_boxes))
 
+    global_stride = float(np.median(band_strides)) if band_strides else (124.0 * sx)
+
+    teams = []
+    for r_idx, y0, y1, bg_med, sq, top_boxes in band_cache:
         hw = round(float(np.median([b[2] for b in top_boxes])))
         hh = round(float(np.median([b[3] for b in top_boxes])))
         top_y_med = round(float(np.median([b[1] for b in top_boxes])))
 
-        # Estimate horizontal stride across the 5 heroes + pet 1 (ignore optional 2nd pet gap)
-        gaps = [
-            top_boxes[i + 1][0] - top_boxes[i][0]
-            for i in range(len(top_boxes) - 1)
-            if 118 * sx <= (top_boxes[i + 1][0] - top_boxes[i][0]) <= 146 * sx
-        ]
-        stride = max(131.0 * sx, float(np.median(gaps))) if gaps else (133.0 * sx)
-        # Anchor x0: if the leftmost detected box is already near x~165..230, use it; else step back
+        # Estimate horizontal stride across the 5 heroes + pet 1, anchored to sheet-wide global_stride
+        gaps = []
+        for i in range(len(top_boxes) - 1):
+            g = top_boxes[i + 1][0] - top_boxes[i][0]
+            if 108 * sx <= g <= 146 * sx:
+                gaps.append(float(g))
+            elif 216 * sx <= g <= 292 * sx:
+                gaps.append(float(g) / 2.0)
+        stride = float(np.median(gaps)) if len(gaps) >= 2 else global_stride
+        # Anchor x0: if the leftmost detected box is already near x~165..265, use it; else step back
         x0 = float(top_boxes[0][0])
-        while x0 > 245 * sx:
+        while x0 > 265 * sx:
             x0 -= stride
 
         row6 = []
@@ -4474,7 +4492,7 @@ def assemble_rakudayyy_ts_rows(img, model):
                 pet_alt_box = tb
                 break
         if pet_alt_box is None:
-            alt_x = pet_box[0] + round(115 * sx)
+            alt_x = pet_box[0] + round(0.92 * stride)
             alt_y, alt_w, alt_h = pet_box[1], pet_box[2], pet_box[3]
             if alt_x + alt_w <= W and alt_y + alt_h <= H:
                 pad = max(6, round(8 * sx))
