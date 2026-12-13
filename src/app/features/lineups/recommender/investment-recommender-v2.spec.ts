@@ -214,4 +214,191 @@ describe('investment-recommender-v2 cost model', () => {
     // 1 owned copy covers up to 8 heroes in a run, so 3 concurrent slots must not trigger a craft rec.
     expect(withOneOwned.collections.some((c) => c.catalogId === bladeCatalog.id)).toBeFalse();
   });
+
+  it('uses data-driven stepped progression for pets (recommends observed Lv.21 before Lv.27)', () => {
+    const hero = makeHero(1, 'HeroA');
+    const pet = { id: 6029, name: 'Twinlum Spirit', kind: 'standard' as const };
+    const makeSub = (id: number, petLevel: number): Submission => ({
+      id,
+      mode: 'nightmare-corridor',
+      target: 'Boss Cycle',
+      by: 'tester',
+      notes: '',
+      heroLevel: null,
+      days: 1,
+      up: 20,
+      result: {},
+      forms: [
+        {
+          key: 'B1',
+          label: 'B1',
+          beast: pet.name,
+          petId: pet.id,
+          petLevel,
+          timeSeconds: null,
+          heroes: [makePick(1, 0, 30, 9, 60)],
+        },
+      ],
+    });
+    // 2 submissions at Lv.21 and 3 at Lv.27 -> 60th percentile consensus is Lv.27,
+    // but Lv.21 is a real observed cluster with much better bait ROI from Lv.18.
+    const submissions = [makeSub(1, 21), makeSub(2, 21), makeSub(3, 27), makeSub(4, 27), makeSub(5, 27)];
+    const roster = { 1: { ascension: 'ascended_1' as const, inv: '309e60', si: 30, furn: 9, eng: 60 } };
+
+    const at18 = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster,
+      petRoster: { [pet.id]: { level: 18 } },
+      collections: [],
+      collectionCatalog: [],
+      heroes: [hero],
+      pets: [pet],
+    });
+    const steps18 = at18.pets.filter((p) => p.petId === pet.id);
+    expect(steps18.length).toBe(2);
+    expect(steps18[0].ownedLevel).toBe(18);
+    expect(steps18[0].targetLevel).toBe(21);
+    expect(steps18[1].ownedLevel).toBe(21);
+    expect(steps18[1].targetLevel).toBe(27);
+    expect(steps18[0].score).toBeGreaterThan(steps18[1].score);
+
+    const at21 = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster,
+      petRoster: { [pet.id]: { level: 21 } },
+      collections: [],
+      collectionCatalog: [],
+      heroes: [hero],
+      pets: [pet],
+    });
+    const steps21 = at21.pets.filter((p) => p.petId === pet.id);
+    expect(steps21.length).toBe(1);
+    expect(steps21[0].ownedLevel).toBe(21);
+    expect(steps21[0].targetLevel).toBe(27);
+  });
+
+  it('uses data-driven stepped progression for heroes (recommends observed 309e60 before 409e60)', () => {
+    const hero = makeHero(1, 'HeroStep');
+    const makeSub = (id: number, si: number, furn: number, eng: number): Submission => ({
+      id,
+      mode: 'nightmare-corridor',
+      target: 'Boss Cycle',
+      by: 'tester',
+      notes: '',
+      heroLevel: null,
+      days: 1,
+      up: 20,
+      result: {},
+      forms: [
+        {
+          key: `B${id}`,
+          label: `B${id}`,
+          beast: '',
+          petId: null,
+          petLevel: null,
+          timeSeconds: null,
+          heroes: [makePick(1, 0, si, furn, eng)],
+        },
+      ],
+    });
+    // 2 distinct slots at 309e60 and 3 distinct slots at 409e60 -> consensus is 409e60,
+    // so from 203e30 the queue emits 203e30->309e60 first, then 309e60->409e60.
+    const submissions = [
+      makeSub(1, 30, 9, 60),
+      makeSub(2, 30, 9, 60),
+      makeSub(3, 40, 9, 60),
+      makeSub(4, 40, 9, 60),
+      makeSub(5, 40, 9, 60),
+    ];
+
+    const at203e30 = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster: { 1: { ascension: 'ascended_1', inv: '203e30', si: 20, furn: 3, eng: 30 } },
+      petRoster: {},
+      collections: [],
+      collectionCatalog: [],
+      heroes: [hero],
+      pets: [],
+    });
+    const heroSteps = at203e30.overallHeroes.filter((h) => h.heroId === 1);
+    expect(heroSteps.length).toBe(2);
+    expect(heroSteps[0].ownedInv).toEqual({ si: 20, furn: 3, eng: 30 });
+    expect(heroSteps[0].targetInv).toEqual({ si: 30, furn: 9, eng: 60 });
+    expect(heroSteps[0].completeCount).toBe(2);
+    expect(heroSteps[1].ownedInv).toEqual({ si: 30, furn: 9, eng: 60 });
+    expect(heroSteps[1].targetInv).toEqual({ si: 40, furn: 9, eng: 60 });
+    expect(heroSteps[1].completeCount).toBe(3);
+    expect(heroSteps[0].score).toBeGreaterThan(heroSteps[1].score);
+
+    const at309e60 = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster: { 1: { ascension: 'ascended_1', inv: '309e60', si: 30, furn: 9, eng: 60 } },
+      petRoster: {},
+      collections: [],
+      collectionCatalog: [],
+      heroes: [hero],
+      pets: [],
+    });
+    const nextSteps = at309e60.overallHeroes.filter((h) => h.heroId === 1);
+    expect(nextSteps.length).toBe(1);
+    expect(nextSteps[0].ownedInv).toEqual({ si: 30, furn: 9, eng: 60 });
+    expect(nextSteps[0].targetInv).toEqual({ si: 40, furn: 9, eng: 60 });
+  });
+
+  it('equalizes total weight per boss event so guide volume does not flood NC rankings', () => {
+    const heroFlooded = makeHero(1, 'FloodedBossHero');
+    const heroNewBoss = makeHero(2, 'NewBossHero');
+    const makeBossSub = (id: number, bossKey: string, hid: number): Submission => ({
+      id,
+      mode: 'nightmare-corridor',
+      target: 'Boss Cycle',
+      by: 'tester',
+      notes: '',
+      heroLevel: null,
+      days: 1,
+      up: 20,
+      result: {},
+      forms: [
+        {
+          key: bossKey,
+          label: bossKey,
+          beast: '',
+          petId: null,
+          petLevel: null,
+          timeSeconds: null,
+          heroes: [makePick(hid, 0, 30, 9, 60)],
+        },
+      ],
+    });
+    // Boss A has 4 submissions, Boss B has 1 submission -> both bosses should carry equal total weight.
+    const submissions = [
+      makeBossSub(1, 'boss-a', 1),
+      makeBossSub(2, 'boss-a', 1),
+      makeBossSub(3, 'boss-a', 1),
+      makeBossSub(4, 'boss-a', 1),
+      makeBossSub(5, 'boss-b', 2),
+    ];
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster: {},
+      petRoster: {},
+      collections: [],
+      collectionCatalog: [],
+      heroes: [heroFlooded, heroNewBoss],
+      pets: [],
+    });
+    const sA = res.overallHeroes.find((h) => h.heroId === 1)!.score;
+    const sB = res.overallHeroes.find((h) => h.heroId === 2)!.score;
+    expect(Math.abs(sA - sB)).toBeLessThan(0.05);
+  });
 });

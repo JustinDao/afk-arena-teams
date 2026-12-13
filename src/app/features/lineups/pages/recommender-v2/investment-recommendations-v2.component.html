@@ -97,8 +97,8 @@
             <span class="rec-panel-sub">Top {{ result().overallHeroes.length }} across all categories</span>
           </header>
           <ol class="rec-list">
-            @for (rec of result().overallHeroes; track rec.heroId; let i = $index) {
-              @let rowKey = 'overall-hero:' + rec.heroId;
+            @for (rec of result().overallHeroes; track rec.stepKey; let i = $index) {
+              @let rowKey = 'overall-hero:' + rec.stepKey;
               <li
                 class="rec-row expandable"
                 [class.best]="i === 0"
@@ -159,8 +159,8 @@
               </header>
               @if (list.length) {
                 <ol class="rec-list">
-                  @for (rec of list; track rec.heroId; let i = $index) {
-                    @let rowKey = 'cat-hero:' + cat.key + ':' + rec.heroId;
+                  @for (rec of list; track rec.stepKey; let i = $index) {
+                    @let rowKey = 'cat-hero:' + cat.key + ':' + rec.stepKey;
                     <li
                       class="rec-row expandable"
                       [class.best]="i === 0"
@@ -406,8 +406,8 @@
               </header>
               @if (group.items.length) {
                 <ol class="rec-list">
-                  @for (pet of group.items; track pet.petId; let i = $index) {
-                    @let rowKey = 'pet:' + pet.petId;
+                  @for (pet of group.items; track pet.stepKey; let i = $index) {
+                    @let rowKey = 'pet:' + pet.stepKey;
                     <li
                       class="rec-row expandable"
                       [class.best]="i === 0"

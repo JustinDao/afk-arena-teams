@@ -26,6 +26,7 @@ import {
   classifyHeroCategory,
   computeSubmissionWeight,
   evaluateHeroAgainstTarget,
+  HeroInvestmentTarget,
   snapToBreakpoint,
   weightedQuantile,
   WeightedSample,
@@ -71,6 +72,7 @@ export interface ImpactTeamEntry {
 
 export interface HeroInvestmentRecV2 {
   readonly heroId: number;
+  readonly stepKey: string;
   readonly heroName: string;
   readonly iconUrl?: string;
   readonly category: RecommendationCategory;
@@ -92,6 +94,7 @@ export interface HeroInvestmentRecV2 {
 
 export interface PetInvestmentRecV2 {
   readonly petId: number;
+  readonly stepKey: string;
   readonly petName: string;
   readonly iconUrl?: string;
   readonly petKind: 'standard' | 'awakened';
@@ -156,6 +159,66 @@ const BREADTH_MIN_SHARE = 0.10;
 const COST_EXPONENT = 0.55;
 const LUXURY_ONLY_URGENCY_MULTIPLIER = 0.78;
 const PET_BREAKPOINTS = [6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
+const PET_STEP_COST_EXPONENT = 0.80;
+const STEP_MIN_SUPPORT_SHARE = 0.22;
+
+/**
+ * Realistic AFK Arena pet copy/bait cost curve from `fromLevel` to `toLevel`,
+ * normalized so 0 -> 18 = 1.0 unit (each 3 levels above 18 grows progressively steeper).
+ */
+export function computePetUpgradeCostFactor(fromLevel: number, toLevel: number): number {
+  const start = Math.max(0, Math.floor(fromLevel));
+  const end = Math.max(start, Math.floor(toLevel));
+  if (end <= start) return 1;
+  let copies = 0;
+  for (let lvl = start + 1; lvl <= end; lvl += 1) {
+    if (lvl === 1) copies += 1;
+    else if (lvl <= 6) copies += 2;
+    else if (lvl <= 9) copies += 3;
+    else if (lvl <= 12) copies += 3;
+    else if (lvl <= 15) copies += 4;
+    else if (lvl <= 18) copies += 5;
+    else if (lvl <= 21) copies += 5;
+    else if (lvl <= 24) copies += 6;
+    else if (lvl <= 27) copies += 7;
+    else if (lvl <= 30) copies += 8;
+    else if (lvl <= 33) copies += 9;
+    else copies += 10;
+  }
+  // 0 -> 18 = 56 copies = 1.0 normalized unit.
+  const units = copies / 56;
+  return Math.max(0.35, Math.pow(units, PET_STEP_COST_EXPONENT));
+}
+
+function invKey(inv: Investment): string {
+  return `${inv.si ?? -1}/${inv.furn ?? -1}/${inv.eng ?? -1}`;
+}
+
+function isStrictlyHigherInv(cand: Investment, base: Investment | null): boolean {
+  const bSi = base?.si ?? 0;
+  const bFurn = base?.furn ?? 0;
+  const bEng = base?.eng ?? 0;
+  return (cand.si ?? 0) > bSi || (cand.furn ?? 0) > bFurn || (cand.eng ?? 0) > bEng;
+}
+
+function clampCandidateInv(
+  raw: Investment,
+  owned: Investment | null,
+  cap: Investment | null,
+): Investment | null {
+  const minSi = owned?.si ?? 0;
+  const minFurn = owned?.furn ?? 0;
+  const minEng = owned?.eng ?? 0;
+  const maxSi = cap?.si ?? raw.si ?? minSi;
+  const maxFurn = cap?.furn ?? raw.furn ?? minFurn;
+  const maxEng = cap?.eng ?? raw.eng ?? minEng;
+
+  const si = Math.min(Math.max(raw.si ?? minSi, minSi), Math.max(minSi, maxSi));
+  const furn = Math.min(Math.max(raw.furn ?? minFurn, minFurn), Math.max(minFurn, maxFurn));
+  const eng = Math.min(Math.max(raw.eng ?? minEng, minEng), Math.max(minEng, maxEng));
+  const cand: Investment = { si, furn, eng };
+  return isStrictlyHigherInv(cand, owned) ? cand : null;
+}
 
 // Exact AFK Arena per-level SI emblem costs (SI 21-30 = 300 Red = 1.0 SI30-unit).
 const SI_21_30_RED = [10, 20, 20, 20, 30, 30, 40, 40, 40, 50] as const;
@@ -387,8 +450,8 @@ export function computeInvestmentRecommendationsV2(
   }[] = [];
 
   const eventsByMode = new Map<string, Set<string>>();
-  const weightSumByModeEvent = new Map<string, number>();
-  const weightSumByMode = new Map<string, number>();
+  const slotsByModeEvent = new Map<string, Set<string>>();
+  const weightSumByModeEventSlot = new Map<string, number>();
 
   for (const sub of scopedSubs) {
     const tKey = `${sub.mode}|${sub.target}`;
@@ -399,6 +462,9 @@ export function computeInvestmentRecommendationsV2(
       if (form.heroes.length === 0) continue;
       const sKey = `${tKey}|${form.key}`;
       const eventKey = sub.mode === 'nightmare-corridor' ? form.key : sub.target;
+      // Equalize per (mode, event, slot) for slotted modes (CR rounds & NC bosses);
+      // keep TS unordered within each debuff event.
+      const slotBucket = sub.mode === 'cursed-realm' ? (form.parentSlotKey ?? form.key) : '__all__';
       const compHeroSig = [...form.heroes].map((h) => h.hid).sort((a, b) => a - b).join(',');
       const rawWeight = computeSubmissionWeight(
         sub,
@@ -425,17 +491,26 @@ export function computeInvestmentRecommendationsV2(
       evSet.add(eventKey);
 
       const meKey = `${sub.mode}|${eventKey}`;
-      weightSumByModeEvent.set(meKey, (weightSumByModeEvent.get(meKey) ?? 0) + rawWeight);
-      weightSumByMode.set(sub.mode, (weightSumByMode.get(sub.mode) ?? 0) + rawWeight);
+      let slSet = slotsByModeEvent.get(meKey);
+      if (!slSet) {
+        slSet = new Set<string>();
+        slotsByModeEvent.set(meKey, slSet);
+      }
+      slSet.add(slotBucket);
+
+      const mesKey = `${meKey}|${slotBucket}`;
+      weightSumByModeEventSlot.set(mesKey, (weightSumByModeEventSlot.get(mesKey) ?? 0) + rawWeight);
     }
   }
 
   const normalizedRows: NormalizedFormationRow[] = rawRows.map((row) => {
     const eventCount = Math.max(1, eventsByMode.get(row.modeSlug)?.size ?? 1);
-    const weight = row.modeSlug === 'nightmare-corridor'
-      ? (row.rawWeight * 100) / Math.max(1e-6, weightSumByMode.get(row.modeSlug) ?? 1)
-      : (row.rawWeight / Math.max(1e-6, weightSumByModeEvent.get(`${row.modeSlug}|${row.eventKey}`) ?? 1))
-        * (100 / eventCount);
+    const meKey = `${row.modeSlug}|${row.eventKey}`;
+    const slotBucket = row.modeSlug === 'cursed-realm' ? (row.formation.parentSlotKey ?? row.formation.key) : '__all__';
+    const slotCount = Math.max(1, slotsByModeEvent.get(meKey)?.size ?? 1);
+    const mesKey = `${meKey}|${slotBucket}`;
+    const bucketWeight = 100 / (eventCount * slotCount);
+    const weight = (row.rawWeight / Math.max(1e-6, weightSumByModeEventSlot.get(mesKey) ?? 1)) * bucketWeight;
     return {
       submission: row.submission,
       formation: row.formation,
@@ -482,6 +557,15 @@ export function computeInvestmentRecommendationsV2(
       .slice(0, limit)
       .map((item) => item.entry);
 
+  interface HeroStepObs {
+    readonly reqTarget: HeroInvestmentTarget;
+    readonly observedInv: Investment | null;
+    readonly baseWeight: number;
+    readonly gapPenalty: number;
+    readonly row: NormalizedFormationRow;
+    readonly teamGapCount: number;
+  }
+
   interface HeroAcc {
     heroId: number;
     category: RecommendationCategory;
@@ -494,6 +578,7 @@ export function computeInvestmentRecommendationsV2(
     gapSeveritySum: number;
     gapWeightSum: number;
     impacts: Map<string, ImpactAccEntry>;
+    stepObs: HeroStepObs[];
   }
 
   const heroAccMap = new Map<number, HeroAcc>();
@@ -523,7 +608,7 @@ export function computeInvestmentRecommendationsV2(
       ? Math.pow(NEAR_MISS_DECAY, Math.min(teamGapCount, GAP_CAP) - 1)
       : 1;
 
-    for (const { pick, gap } of heroStates) {
+    for (const { pick, target, gap } of heroStates) {
       if (gap.status === 'ok') continue;
       const heroMeta = heroById.get(pick.hid);
       const category = classifyHeroCategory(heroMeta);
@@ -558,9 +643,19 @@ export function computeInvestmentRecommendationsV2(
           gapSeveritySum: 0,
           gapWeightSum: 0,
           impacts: new Map(),
+          stepObs: [],
         };
         heroAccMap.set(pick.hid, acc);
       }
+
+      acc.stepObs.push({
+        reqTarget: target,
+        observedInv: pick.inv ?? target.inv,
+        baseWeight: pts,
+        gapPenalty: Math.max(1, gap.penalty),
+        row,
+        teamGapCount,
+      });
 
       if (gap.status === 'missing') acc.isMissing = true;
       if (teamGapCount === 1) acc.completeCount += 1;
@@ -646,6 +741,184 @@ export function computeInvestmentRecommendationsV2(
 
     const breadthMultiplier = 1 + BREADTH_BONUS * Math.max(0, activeModes - 1);
     const kind: 'build' | 'invest' = acc.isMissing ? 'build' : 'invest';
+    const baseHeroFields = {
+      heroId: acc.heroId,
+      heroName: heroMeta ? displayHeroName(heroMeta) : `Hero #${acc.heroId}`,
+      iconUrl: heroMeta?.iconUrl,
+      category: acc.category,
+      kind,
+      completeCount: acc.completeCount,
+      nearCount: acc.nearCount,
+      ownedAscension: owned?.ascension ?? null,
+      targetAscension: consensusTarget.ascension,
+      minViableInv: consensusTarget.minViableInv,
+      byModeEvents,
+      sampleCount: consensusTarget.sampleCount,
+      submissionIds: [...acc.submissionIds].slice(0, 6),
+      impactTeams: topImpactTeams(acc.impacts, 5),
+    };
+
+    // Data-driven multi-step upgrade queue for owned heroes:
+    // Repeatedly pick the highest marginal-ROI observed step from currentInv -> nextInv
+    // until reaching consensusTarget.inv, emitting each step into the ranked queue.
+    if (kind === 'invest' && hasRoster && owned && consensusTarget.inv && acc.stepObs.length > 0) {
+      let currentInv: Investment | null = ownedInv;
+      let prevStepScore = Number.POSITIVE_INFINITY;
+      let emitted = 0;
+      const MAX_HERO_STEPS = 3;
+
+      while (emitted < MAX_HERO_STEPS) {
+        const clampedConsensus = clampCandidateInv(consensusTarget.inv, currentInv, consensusTarget.inv);
+        if (!clampedConsensus) break;
+
+        const currentRoster: Record<string, RosterEntry> = {
+          [acc.heroId]: {
+            ...owned,
+            ascension: emitted === 0 ? owned.ascension : (consensusTarget.ascension ?? owned.ascension),
+            si: currentInv?.si ?? null,
+            furn: currentInv?.furn ?? null,
+            eng: currentInv?.eng ?? null,
+          },
+        };
+
+        // Remaining observations still unsatisfied at currentInv
+        const remainingObs: { obs: HeroStepObs; penaltyBefore: number }[] = [];
+        for (const obs of acc.stepObs) {
+          const before = evaluateHeroAgainstTarget(acc.heroId, obs.reqTarget, currentRoster);
+          if (before.status !== 'ok') {
+            remainingObs.push({ obs, penaltyBefore: Math.max(1, before.penalty) });
+          }
+        }
+        if (remainingObs.length === 0) break;
+
+        const candidateMap = new Map<string, Investment>();
+        const consensusKey = invKey(clampedConsensus);
+        candidateMap.set(consensusKey, clampedConsensus);
+        for (const { obs } of remainingObs) {
+          if (!obs.observedInv) continue;
+          const cand = clampCandidateInv(obs.observedInv, currentInv, consensusTarget.inv);
+          if (cand) candidateMap.set(invKey(cand), cand);
+        }
+
+        const totalRemWeight = remainingObs.reduce((s, r) => s + r.obs.baseWeight, 0);
+        let bestStep: { inv: Investment; score: number } | null = null;
+
+        for (const [key, candInv] of candidateMap.entries()) {
+          const nextRoster: Record<string, RosterEntry> = {
+            [acc.heroId]: {
+              ...owned,
+              ascension: consensusTarget.ascension ?? owned.ascension,
+              si: candInv.si,
+              furn: candInv.furn,
+              eng: candInv.eng,
+            },
+          };
+          let closedWeight = 0;
+          let strictSatisfiedWeight = 0;
+          for (const { obs, penaltyBefore } of remainingObs) {
+            const after = evaluateHeroAgainstTarget(acc.heroId, obs.reqTarget, nextRoster);
+            if (after.status === 'ok') {
+              closedWeight += obs.baseWeight;
+              strictSatisfiedWeight += obs.baseWeight;
+            } else {
+              const frac = Math.max(0, Math.min(1, (penaltyBefore - after.penalty) / penaltyBefore));
+              closedWeight += obs.baseWeight * frac * 0.75;
+            }
+          }
+
+          const isConsensus = key === consensusKey;
+          if (!isConsensus && totalRemWeight > 0 && strictSatisfiedWeight < totalRemWeight * STEP_MIN_SUPPORT_SHARE) {
+            continue;
+          }
+          if (closedWeight <= 0) continue;
+
+          const stepCost = computeInvestmentCostFactor(
+            acc.category,
+            'invest',
+            currentInv,
+            candInv,
+            activeSi40Strategy,
+          );
+          const stepScore = (closedWeight * breadthMultiplier) / stepCost;
+          if (!bestStep || stepScore > bestStep.score + 1e-6) {
+            bestStep = { inv: candInv, score: stepScore };
+          }
+        }
+
+        if (!bestStep) break;
+        const clampedScore = Math.min(prevStepScore - 0.01, Math.round(bestStep.score * 100) / 100);
+        const stepGap = evaluateHeroAgainstTarget(
+          acc.heroId,
+          { ...consensusTarget, inv: bestStep.inv },
+          currentRoster,
+        );
+
+        // Compute per-step counts, mode coverage, and impacted teams strictly from
+        // formations unlocked (or improved) by this specific upgrade step.
+        const nextStepRoster: Record<string, RosterEntry> = {
+          [acc.heroId]: {
+            ...owned,
+            ascension: consensusTarget.ascension ?? owned.ascension,
+            si: bestStep.inv.si,
+            furn: bestStep.inv.furn,
+            eng: bestStep.inv.eng,
+          },
+        };
+        const unlockedObs = remainingObs.filter(({ obs }) =>
+          evaluateHeroAgainstTarget(acc.heroId, obs.reqTarget, nextStepRoster).status === 'ok',
+        );
+        const stepSource = unlockedObs.length > 0 ? unlockedObs : remainingObs;
+        let stepComplete = 0;
+        let stepNear = 0;
+        const stepModeEvents = new Map<string, Set<string>>();
+        const stepSubIds = new Set<number>();
+        const stepImpacts = new Map<string, ImpactAccEntry>();
+        for (const { obs } of stepSource) {
+          if (obs.teamGapCount === 1) stepComplete += 1;
+          else if (obs.teamGapCount > 1 && obs.teamGapCount < 99) stepNear += 1;
+          let evs = stepModeEvents.get(obs.row.modeSlug);
+          if (!evs) {
+            evs = new Set<string>();
+            stepModeEvents.set(obs.row.modeSlug, evs);
+          }
+          evs.add(obs.row.eventKey);
+          stepSubIds.add(obs.row.submission.id);
+          recordImpact(stepImpacts, obs.row, obs.teamGapCount === 1, obs.baseWeight);
+        }
+        const stepByModeEvents: Record<string, ModeEventCoverage> = {};
+        for (const [modeSlug, evs] of stepModeEvents.entries()) {
+          const totalEvs = modeSlug === 'nightmare-corridor'
+            ? Math.min(6, eventsByMode.get(modeSlug)?.size ?? 6)
+            : (eventsByMode.get(modeSlug)?.size ?? 1);
+          stepByModeEvents[modeSlug] = {
+            used: Math.min(evs.size, totalEvs),
+            total: totalEvs,
+          };
+        }
+
+        allHeroRecs.push({
+          ...baseHeroFields,
+          stepKey: `${acc.heroId}:${invKey(bestStep.inv)}`,
+          score: Math.max(0.01, Math.round(clampedScore * 100) / 100),
+          completeCount: stepComplete,
+          nearCount: stepNear,
+          byModeEvents: stepByModeEvents,
+          submissionIds: [...stepSubIds].slice(0, 6),
+          impactTeams: topImpactTeams(stepImpacts, 5),
+          ownedInv: currentInv,
+          targetInv: bestStep.inv,
+          missingMajorBreakpoints: stepGap.missingMajorBreakpoints,
+        });
+
+        prevStepScore = clampedScore;
+        currentInv = bestStep.inv;
+        emitted += 1;
+        if (invKey(bestStep.inv) === consensusKey) break;
+      }
+
+      if (emitted > 0) continue;
+    }
+
     const costFactor = computeInvestmentCostFactor(
       acc.category,
       kind,
@@ -653,27 +926,15 @@ export function computeInvestmentRecommendationsV2(
       consensusTarget.inv,
       activeSi40Strategy,
     );
-    const finalScore = Math.round(((rawScore * breadthMultiplier) / costFactor) * 100) / 100;
+    const fallbackScore = Math.round(((rawScore * breadthMultiplier) / costFactor) * 100) / 100;
 
     allHeroRecs.push({
-      heroId: acc.heroId,
-      heroName: heroMeta ? displayHeroName(heroMeta) : `Hero #${acc.heroId}`,
-      iconUrl: heroMeta?.iconUrl,
-      category: acc.category,
-      kind,
-      score: finalScore,
-      completeCount: acc.completeCount,
-      nearCount: acc.nearCount,
-      ownedAscension: owned?.ascension ?? null,
+      ...baseHeroFields,
+      stepKey: `${acc.heroId}:${consensusTarget.inv ? invKey(consensusTarget.inv) : 'build'}`,
+      score: fallbackScore,
       ownedInv,
-      targetAscension: consensusTarget.ascension,
       targetInv: consensusTarget.inv,
-      minViableInv: consensusTarget.minViableInv,
       missingMajorBreakpoints: gapEval.missingMajorBreakpoints,
-      byModeEvents,
-      sampleCount: consensusTarget.sampleCount,
-      submissionIds: [...acc.submissionIds].slice(0, 6),
-      impactTeams: topImpactTeams(acc.impacts, 5),
     });
   }
 
@@ -694,10 +955,20 @@ export function computeInvestmentRecommendationsV2(
   }
 
   // ---- 2. PET RECOMMENDATIONS V2 ----
+  interface PetStepObs {
+    readonly reqLevel: number;
+    readonly weight: number;
+    readonly boostedWeight: number;
+    readonly modeSlug: string;
+    readonly row: (typeof normalizedRows)[number];
+    readonly crossing18: boolean;
+  }
+
   interface PetAcc {
     petId: number;
     petKind: 'standard' | 'awakened';
     levels: WeightedSample[];
+    observations: PetStepObs[];
     pts: number;
     completeCount: number;
     byMode: Record<string, number>;
@@ -717,6 +988,7 @@ export function computeInvestmentRecommendationsV2(
 
     const crossing18 = !ownedPet || (ownedPet.level < 18 && reqLevel >= 18);
     const priorityBoost = crossing18 ? 1.35 : 0.75;
+    const boostedWeight = row.weight * priorityBoost;
 
     let acc = petAccMap.get(pid);
     if (!acc) {
@@ -724,6 +996,7 @@ export function computeInvestmentRecommendationsV2(
         petId: pid,
         petKind: petMeta.kind,
         levels: [],
+        observations: [],
         pts: 0,
         completeCount: 0,
         byMode: {},
@@ -732,36 +1005,113 @@ export function computeInvestmentRecommendationsV2(
       petAccMap.set(pid, acc);
     }
     acc.levels.push({ value: reqLevel, weight: row.weight });
-    acc.pts += row.weight * priorityBoost;
+    acc.observations.push({ reqLevel, weight: row.weight, boostedWeight, modeSlug: row.modeSlug, row, crossing18 });
+    acc.pts += boostedWeight;
     acc.completeCount += 1;
     acc.byMode[row.modeSlug] = (acc.byMode[row.modeSlug] ?? 0) + 1;
-    recordImpact(acc.impacts, row, crossing18, row.weight * priorityBoost);
+    recordImpact(acc.impacts, row, crossing18, boostedWeight);
   }
 
-  const petRecs: PetInvestmentRecV2[] = [...petAccMap.values()]
-    .map((acc) => {
-      const petMeta = petById.get(acc.petId)!;
-      const owned = petRoster[acc.petId];
-      const targetRaw = weightedQuantile(acc.levels, 0.6) ?? 18;
-      const minRaw = weightedQuantile(acc.levels, 0.25) ?? 18;
-      return {
+  const petRecs: PetInvestmentRecV2[] = [];
+  for (const acc of petAccMap.values()) {
+    const petMeta = petById.get(acc.petId)!;
+    const owned = petRoster[acc.petId];
+    const initialOwnedLevel = owned?.level ?? 0;
+    const consensusRaw = weightedQuantile(acc.levels, 0.6) ?? 18;
+    const consensusLevel = snapToBreakpoint(consensusRaw, PET_BREAKPOINTS);
+    const minRaw = weightedQuantile(acc.levels, 0.25) ?? 18;
+    const minViableLevel = snapToBreakpoint(minRaw, PET_BREAKPOINTS);
+
+    if (owned && initialOwnedLevel >= consensusLevel) continue;
+
+    // Data-driven multi-step upgrade queue for pets:
+    // Repeatedly pick the highest marginal-ROI observed level from currentLevel -> nextLevel
+    // until reaching consensusLevel, so the same pet can appear at successive steps in the queue.
+    let currentLevel = initialOwnedLevel;
+    let prevStepScore = Number.POSITIVE_INFINITY;
+    let emitted = 0;
+    const MAX_PET_STEPS = 4;
+
+    while (currentLevel < consensusLevel && emitted < MAX_PET_STEPS) {
+      const remainingObs = acc.observations.filter((o) => o.reqLevel > currentLevel);
+      if (remainingObs.length === 0) break;
+
+      const candidateLevels = new Set<number>([consensusLevel]);
+      for (const obs of remainingObs) {
+        if (obs.reqLevel > currentLevel && obs.reqLevel <= consensusLevel) {
+          candidateLevels.add(obs.reqLevel);
+        }
+      }
+
+      const totalRemBoosted = remainingObs.reduce((s, o) => s + o.boostedWeight, 0);
+      let bestLevel = consensusLevel;
+      let bestScore = -1;
+
+      for (const candLevel of [...candidateLevels].sort((a, b) => a - b)) {
+        if (candLevel <= currentLevel) continue;
+        let unlocked = 0;
+        let strictUnlocked = 0;
+        for (const obs of remainingObs) {
+          if (obs.reqLevel <= candLevel) {
+            unlocked += obs.boostedWeight;
+            strictUnlocked += obs.boostedWeight;
+          } else {
+            const progress = Math.max(0, Math.min(1, (candLevel - currentLevel) / Math.max(1, obs.reqLevel - currentLevel)));
+            unlocked += obs.boostedWeight * progress * 0.25;
+          }
+        }
+
+        const isConsensus = candLevel === consensusLevel;
+        if (!isConsensus && totalRemBoosted > 0 && strictUnlocked < totalRemBoosted * STEP_MIN_SUPPORT_SHARE) {
+          continue;
+        }
+        const costFactor = computePetUpgradeCostFactor(currentLevel, candLevel);
+        const stepScore = unlocked / costFactor;
+        if (stepScore > bestScore + 1e-6) {
+          bestScore = stepScore;
+          bestLevel = candLevel;
+        }
+      }
+
+      if (bestLevel <= currentLevel) break;
+      const rawStepScore = bestScore > 0
+        ? Math.round(bestScore * 100) / 100
+        : Math.round((totalRemBoosted / computePetUpgradeCostFactor(currentLevel, bestLevel)) * 100) / 100;
+      const clampedScore = Math.max(0.01, Math.round(Math.min(prevStepScore - 0.01, rawStepScore) * 100) / 100);
+
+      const stepUnlockedObs = remainingObs.filter((o) => o.reqLevel <= bestLevel);
+      const stepSourceObs = stepUnlockedObs.length > 0 ? stepUnlockedObs : remainingObs;
+      const stepByMode: Record<string, number> = {};
+      const stepImpacts = new Map<string, ImpactAccEntry>();
+      for (const obs of stepSourceObs) {
+        stepByMode[obs.modeSlug] = (stepByMode[obs.modeSlug] ?? 0) + 1;
+        recordImpact(stepImpacts, obs.row, obs.crossing18, obs.boostedWeight);
+      }
+
+      petRecs.push({
         petId: acc.petId,
+        stepKey: `${acc.petId}:${bestLevel}`,
         petName: petMeta.name,
         iconUrl: petMeta.iconUrl,
         petKind: acc.petKind,
-        kind: (owned ? 'upgrade' : 'build') as 'build' | 'upgrade',
-        score: Math.round(acc.pts * 100) / 100,
-        ownedLevel: owned?.level ?? null,
-        targetLevel: snapToBreakpoint(targetRaw, PET_BREAKPOINTS),
-        minViableLevel: snapToBreakpoint(minRaw, PET_BREAKPOINTS),
-        completeCount: acc.completeCount,
-        byMode: acc.byMode,
-        impactTeams: topImpactTeams(acc.impacts, 5),
-      };
-    })
-    .filter((p) => p.ownedLevel === null || p.ownedLevel < p.targetLevel)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12);
+        kind: (owned || emitted > 0 ? 'upgrade' : 'build') as 'build' | 'upgrade',
+        score: clampedScore,
+        ownedLevel: owned || emitted > 0 ? currentLevel : null,
+        targetLevel: bestLevel,
+        minViableLevel,
+        completeCount: stepSourceObs.length,
+        byMode: stepByMode,
+        impactTeams: topImpactTeams(stepImpacts, 5),
+      });
+
+      prevStepScore = clampedScore;
+      currentLevel = bestLevel;
+      emitted += 1;
+    }
+  }
+
+  petRecs.sort((a, b) => b.score - a.score);
+  const topPetRecs = petRecs.slice(0, 16);
 
   // ---- 3. COLLECTION RECOMMENDATIONS V2 ----
   // Group by distinct build: (catalogId, exact level, mythic stat build).
@@ -1078,7 +1428,7 @@ export function computeInvestmentRecommendationsV2(
   return {
     overallHeroes: allHeroRecs.slice(0, 10),
     heroesByCategory,
-    pets: petRecs,
+    pets: topPetRecs,
     collections: colRecs,
     activeModeSlugs,
     recommendedSi40,

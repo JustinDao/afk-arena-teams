@@ -256,7 +256,11 @@ export class InvestmentRecommendationsV2Component {
     }
     const minStr = this.formatInv(rec.minViableInv);
     const targetStr = this.formatInv(rec.targetInv);
-    if (minStr && targetStr && minStr !== targetStr) {
+    const minBelowTarget = rec.minViableInv && rec.targetInv
+      && (rec.minViableInv.si ?? 0) <= (rec.targetInv.si ?? 0)
+      && (rec.minViableInv.furn ?? 0) <= (rec.targetInv.furn ?? 0)
+      && (rec.minViableInv.eng ?? 0) <= (rec.targetInv.eng ?? 0);
+    if (minStr && targetStr && minStr !== targetStr && minBelowTarget) {
       parts.push(`min ${minStr}`);
     }
     return parts.join(' · ') || 'Consensus priority';
@@ -264,7 +268,7 @@ export class InvestmentRecommendationsV2Component {
 
   petReason(pet: PetInvestmentRecV2): string {
     const parts = [`Used in ${countLabel(pet.completeCount, 'formation')}`];
-    if (pet.minViableLevel !== pet.targetLevel) {
+    if (pet.minViableLevel < pet.targetLevel) {
       parts.push(`min Lv. ${pet.minViableLevel}`);
     }
     return parts.join(' · ');
