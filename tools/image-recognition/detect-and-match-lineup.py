@@ -4016,6 +4016,15 @@ def assemble_hfc_cards(img, model):
 
     hero_x_fracs = (0.107, 0.232, 0.380, 0.505, 0.630)
     pet_x_frac = 0.778
+    all_col_fracs = hero_x_fracs + (pet_x_frac,)
+    # Keep only rows that align well with the 6 canonical HFC card columns (5 heroes + 1 pet)
+    rows = [
+        r for r in rows
+        if sum(
+            1 for fx in all_col_fracs
+            if any(abs((b[0] / W) - fx) <= 0.035 for b in r)
+        ) >= 4
+    ]
     ocr = _get_ocr_engine()
 
     teams = []
@@ -4103,8 +4112,8 @@ def assemble_hfc_cards(img, model):
                     if len(clean_lbl) >= 4:
                         comp_label = clean_lbl
 
-        # Reject spurious gap/border rows that have neither a valid card header nor >= 3 icon boxes
-        has_card_hdr = bool(comp_dmg) or bool(re.search(r"comp|bis|buff|alt|variant|carry|f2p|team", comp_label, re.I))
+        # Reject spurious gap/border rows that have neither a valid OCR card header nor >= 3 icon boxes
+        has_card_hdr = bool(comp_dmg) or (comp_label != f"Comp {idx + 1}" and bool(re.search(r"comp|bis|buff|alt|variant|carry|f2p|team", comp_label, re.I)))
         if len(row) < 3 and not has_card_hdr:
             continue
         if teams and abs(ry - (teams[-1]["hero_boxes"][0][1] + teams[-1]["hero_boxes"][0][3] * 0.5)) < 0.28 * W:
