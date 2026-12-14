@@ -2,12 +2,11 @@
   <div class="controls-bar">
       <div class="control-row" role="group" aria-label="Game mode">
         <span class="control-label">Mode</span>
-        <div class="chip-group">
+        <div class="seg">
           @for (mode of supportedModes(); track mode.slug) {
             <button
               mat-button
               type="button"
-              class="chip"
               [attr.aria-pressed]="activeMode()?.slug === mode.slug"
               (click)="selectMode(mode.slug)"
             >{{ mode.name }}</button>
@@ -74,12 +73,11 @@
         @if (variableTeamCountOptions().length > 0) {
           <div class="control-row" role="group" aria-label="Number of teams">
             <span class="control-label">Teams</span>
-            <div class="chip-group">
+            <div class="seg">
               @for (n of variableTeamCountOptions(); track n) {
                 <button
                   mat-button
                   type="button"
-                  class="chip"
                   [attr.aria-pressed]="activeTeamCount() === n"
                   (click)="selectVariableTeamCount(n)"
                 >{{ n }}</button>

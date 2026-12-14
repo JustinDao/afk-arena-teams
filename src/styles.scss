@@ -121,7 +121,7 @@ a.btn,
   touch-action: manipulation;
 }
 
-button:not(.tab):not(.formation-slot):not(.collection-choice):not(.icon-filter-button):not(.hero-pick):not(.hero-box-tile):not(.mobile-icon-btn):not(.mobile-prefs-item):not(.sub-hint-link):not(.sub-pill):not(.alt-pill):not(.preview-reset):not(.swapped-reset):not(.sub-action-btn):not(.alt-action-btn):not(.popover-item):not(.sub-drawer-close):not(.alt-drawer-close) {
+button:not(.tab):not(.chip):not(.mode-pill):not(.seg button):not(.formation-slot):not(.collection-choice):not(.icon-filter-button):not(.hero-pick):not(.hero-box-tile):not(.mobile-icon-btn):not(.mobile-prefs-item):not(.sub-hint-link):not(.sub-pill):not(.alt-pill):not(.preview-reset):not(.swapped-reset):not(.sub-action-btn):not(.alt-action-btn):not(.popover-item):not(.sub-drawer-close):not(.alt-drawer-close) {
   height: var(--app-control-height);
   min-height: var(--app-control-height);
 }
@@ -551,29 +551,118 @@ select {
   }
 }
 
+/* Shared filter chips (multi-select / boolean) and segmented controls (single-select) */
+.chip,
+.chip.mat-mdc-button {
+  --mdc-text-button-label-text-color: var(--app-muted);
+  --mdc-text-button-container-shape: var(--app-radius-sm);
+  --mat-text-button-state-layer-color: var(--app-ink);
+  --mat-text-button-hover-state-layer-opacity: 0;
+  height: 32px;
+  min-height: 32px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-panel);
+  color: var(--app-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.chip:hover:not(:disabled):not([aria-pressed='true']),
+.chip.mat-mdc-button:hover:not(:disabled):not([aria-pressed='true']) {
+  --mdc-text-button-label-text-color: var(--app-ink);
+  border-color: color-mix(in srgb, var(--app-ink) 28%, var(--app-line));
+  background: color-mix(in srgb, var(--app-ink) 4%, var(--app-panel));
+  color: var(--app-ink);
+}
+
+.chip[aria-pressed='true'],
+.chip.mat-mdc-button[aria-pressed='true'] {
+  --mdc-text-button-label-text-color: var(--app-ink);
+  border-color: color-mix(in srgb, var(--app-primary) 55%, var(--app-line));
+  background: color-mix(in srgb, var(--app-primary) 16%, var(--app-panel));
+  color: var(--app-ink);
+  font-weight: 600;
+}
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-panel);
+}
+
+.seg button,
+.seg button.mat-mdc-button {
+  --mdc-text-button-label-text-color: var(--app-muted);
+  --mdc-text-button-container-shape: 6px;
+  --mat-text-button-state-layer-color: var(--app-ink);
+  --mat-text-button-hover-state-layer-opacity: 0;
+  height: 30px;
+  min-height: 30px;
+  min-width: 40px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.seg button:hover:not(:disabled):not([aria-pressed='true']),
+.seg button.mat-mdc-button:hover:not(:disabled):not([aria-pressed='true']) {
+  --mdc-text-button-label-text-color: var(--app-ink);
+  background: color-mix(in srgb, var(--app-ink) 5%, transparent);
+  color: var(--app-ink);
+}
+
+.seg button[aria-pressed='true'],
+.seg button.mat-mdc-button[aria-pressed='true'] {
+  --mdc-text-button-label-text-color: var(--app-ink);
+  border-color: color-mix(in srgb, var(--app-primary) 42%, var(--app-line));
+  background: color-mix(in srgb, var(--app-primary) 18%, var(--app-board));
+  color: var(--app-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
 @media (max-width: 520px) {
   .submit-page .seg {
     --app-control-height: 44px;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    gap: 1px;
-    background: var(--app-line);
+    gap: 3px;
+    padding: 3px;
+    background: var(--app-panel);
   }
 
   .submit-page .seg button,
   .submit-page .seg button.mat-mdc-button {
     width: 100%;
     min-width: 0;
-    height: 44px;
-    min-height: 44px;
-    border-left: 0;
-    background: var(--app-panel);
+    height: 40px;
+    min-height: 40px;
   }
 
   .submit-page .seg button[aria-pressed='true'],
   .submit-page .seg button.mat-mdc-button[aria-pressed='true'] {
-    background: var(--app-primary);
+    border-color: color-mix(in srgb, var(--app-primary) 42%, var(--app-line));
+    background: color-mix(in srgb, var(--app-primary) 18%, var(--app-board));
   }
 }
 

@@ -25,12 +25,11 @@
     @if (activeTab() === 'heroes') {
       <div class="control-row" role="group" aria-label="SI40 emblem strategy">
         <span class="control-label">SI40 split</span>
-        <div class="chip-group">
+        <div class="seg">
           @for (opt of si40Strategies; track opt.key) {
             <button
               mat-button
               type="button"
-              class="chip"
               [attr.aria-pressed]="activeSi40Strategy() === opt.key"
               [appTooltip]="opt.summary"
               (click)="setSi40Strategy(opt.key)"

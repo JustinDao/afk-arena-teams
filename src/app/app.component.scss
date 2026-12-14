@@ -143,44 +143,6 @@ main {
   padding: var(--app-space-4);
 }
 
-.chip[aria-pressed='true'],
-.seg button[aria-pressed='true'],
-.seg button.mat-mdc-button[aria-pressed='true'] {
-  --mdc-text-button-label-text-color: var(--app-on-primary);
-  background: var(--app-primary);
-  color: var(--app-on-primary);
-}
-
-.chip.mat-mdc-button[aria-pressed='true'] {
-  --mdc-text-button-label-text-color: var(--app-on-primary);
-  color: var(--app-on-primary);
-}
-
-.seg {
-  display: inline-flex;
-  max-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--app-line);
-  border-radius: var(--app-radius-sm);
-  background: var(--app-panel);
-}
-
-.seg button,
-.seg button.mat-mdc-button {
-  --mdc-text-button-label-text-color: var(--app-ink);
-  --mdc-text-button-container-shape: 0px;
-  min-width: 44px;
-  border: 0;
-  border-radius: 0;
-  padding: var(--app-space-1) var(--app-space-3);
-  color: var(--app-ink);
-  font-size: 0.85rem;
-}
-
-.seg button + button {
-  border-left: 1px solid var(--app-line);
-}
-
 .check {
   display: inline-flex;
   align-items: center;
