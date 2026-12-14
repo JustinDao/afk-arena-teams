@@ -2525,61 +2525,61 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, pr
             q_sz = round(min(w, h) * 0.56)
             tl_q = matcher.rank_candidates_in_box(
                 left_panel,
-                [x0 - 6, y0 - 14, q_sz, q_sz],
+                [x0 - 4, y0 - 4, q_sz, q_sz],
                 hero_t_name,
                 type_tensors,
                 scales=(0.86, 0.96, 1.06),
-                pad_ratio=0.24,
+                pad_ratio=0.22,
                 stride=2,
             )[0]
             tr_q = matcher.rank_candidates_in_box(
                 left_panel,
-                [x0 + w - q_sz + 6, y0 - 14, q_sz, q_sz],
+                [x0 + w - q_sz + 8, y0 - 4, q_sz, q_sz],
                 hero_t_name,
                 type_tensors,
                 scales=(0.86, 0.96, 1.06),
-                pad_ratio=0.24,
+                pad_ratio=0.22,
                 stride=2,
             )[0]
             if bl_empty and br_empty:
                 bc_q = matcher.rank_candidates_in_box(
                     left_panel,
-                    [x0 + round((w - q_sz) / 2), y0 + h - q_sz + 4, q_sz, q_sz],
+                    [x0 + round((w - q_sz) / 2), y0 + h - q_sz + 12, q_sz, q_sz],
                     hero_t_name,
                     type_tensors,
                     scales=(0.86, 0.96, 1.06),
-                    pad_ratio=0.24,
+                    pad_ratio=0.22,
                     stride=2,
                 )[0]
                 q_list = [tl_q, tr_q, bc_q]
             elif br_empty:
                 bl_q = matcher.rank_candidates_in_box(
                     left_panel,
-                    [x0 - 4, y0 + h - q_sz + 4, q_sz, q_sz],
+                    [x0 - 4, y0 + h - q_sz + 12, q_sz, q_sz],
                     hero_t_name,
                     type_tensors,
                     scales=(0.86, 0.96, 1.06),
-                    pad_ratio=0.24,
+                    pad_ratio=0.22,
                     stride=2,
                 )[0]
                 q_list = [tl_q, tr_q, bl_q]
             else:
                 bl_q = matcher.rank_candidates_in_box(
                     left_panel,
-                    [x0 - 4, y0 + h - q_sz + 4, q_sz, q_sz],
+                    [x0 - 4, y0 + h - q_sz + 12, q_sz, q_sz],
                     hero_t_name,
                     type_tensors,
                     scales=(0.86, 0.96, 1.06),
-                    pad_ratio=0.24,
+                    pad_ratio=0.22,
                     stride=2,
                 )[0]
                 br_q = matcher.rank_candidates_in_box(
                     left_panel,
-                    [x0 + w - q_sz + 4, y0 + h - q_sz + 4, q_sz, q_sz],
+                    [x0 + w - q_sz + 8, y0 + h - q_sz + 12, q_sz, q_sz],
                     hero_t_name,
                     type_tensors,
                     scales=(0.86, 0.96, 1.06),
-                    pad_ratio=0.24,
+                    pad_ratio=0.22,
                     stride=2,
                 )[0]
                 q_list = [tl_q, tr_q, bl_q, br_q]
@@ -2659,6 +2659,21 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, pr
         )
         r1 = r1_list[0]
         mse_single = r1["mse"]
+        if mse_single > 1800:
+            for dx in (16, -16, 28):
+                nx = x_pet + dx
+                if 0 <= nx and nx + h <= left_panel.shape[1]:
+                    alt_list = matcher.rank_candidates_in_box(
+                        left_panel,
+                        [nx, y0, h, h],
+                        "pet",
+                        type_tensors,
+                        scales=(0.92, 0.98, 1.04),
+                        pad_ratio=0.18,
+                        stride=2,
+                    )
+                    if alt_list and alt_list[0]["mse"] < mse_single:
+                        r1_list, r1, mse_single = alt_list, alt_list[0], alt_list[0]["mse"]
         if mse_single <= 1800:
             return "single", [pet_meta[r1["id"]]], r1_list[:5]
 
