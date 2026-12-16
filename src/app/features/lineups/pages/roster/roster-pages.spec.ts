@@ -319,7 +319,7 @@ describe('roster pages', () => {
     component.confirm();
     expect(store.petRosterCount()).toBe(0);
     expect(store.pets().filter(({ kind }) => kind === 'basic').map(({ id }) => id)).toEqual([6001, 6002, 6003]);
-    expect(store.pets().filter(({ kind }) => kind === 'awakened').map(({ id }) => id)).toEqual([6027, 6028, 6029, 6030]);
+    expect(store.pets().filter(({ kind }) => kind === 'awakened').map(({ id }) => id)).toEqual([6027, 6028, 6029, 6030, 6031]);
     expect(store.pets().filter(({ kind }) => kind === 'standard').length).toBe(23);
   });
 

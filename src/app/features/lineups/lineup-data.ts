@@ -56,6 +56,7 @@ const PET_CATALOG: readonly Pet[] = [
   { id: 6028, name: 'Count Snickerfang', kind: 'awakened' },
   { id: 6029, name: 'Twinlum Spirit', kind: 'awakened' },
   { id: 6030, name: 'Blazefang', kind: 'awakened' },
+  { id: 6031, name: 'Regal Frostwing', kind: 'awakened' },
 ];
 
 export const PETS: readonly Pet[] = PET_CATALOG.map((pet) => ({

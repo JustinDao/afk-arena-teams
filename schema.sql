@@ -1231,7 +1231,9 @@ insert into heroes (id, slug, name, faction, class, hero_type, role, rarity, is_
   (258, 'awakened-theowyn', 'Theowyn (Awakened)', 'Graveborn', 'Mage', 'intelligence', 'Buffer', 'legendary', true),
   (259, 'greisman', 'Greisman', 'Graveborn', 'Mage', 'intelligence', 'Debuffer', 'elite', false),
   (260, 'highborn-brenna', 'Brenna (Highborn)', 'Draconis', 'Warrior', 'strength', 'Tank', 'legendary', false),
-  (261, 'fidella', 'Fidella', 'Celestial', 'Warrior', 'strength', 'Continuous Damage', 'elite', false)
+  (261, 'fidella', 'Fidella', 'Celestial', 'Warrior', 'strength', 'Continuous Damage', 'elite', false),
+  (262, 'hestia', 'Hestia', 'Dimensional', 'Mage', 'intelligence', 'Buffer', 'elite', false),
+  (263, 'ais-wallenstein', 'Ais Wallenstein', 'Dimensional', 'Ranger', 'agility', 'Continuous Damage', 'elite', false)
 on conflict (id) do update set
   slug = excluded.slug, name = excluded.name, faction = excluded.faction,
   class = excluded.class, hero_type = excluded.hero_type, role = excluded.role, rarity = excluded.rarity,
@@ -1287,7 +1289,8 @@ insert into pets (id, slug, name, pet_type) values
   (6027, 'nightfall-pegasus', 'Nightfall Pegasus', 'awakened'),
   (6028, 'count-snickerfang', 'Count Snickerfang', 'awakened'),
   (6029, 'twinlum-spirit', 'Twinlum Spirit', 'awakened'),
-  (6030, 'blazefang', 'Blazefang', 'awakened')
+  (6030, 'blazefang', 'Blazefang', 'awakened'),
+  (6031, 'regal-frostwing', 'Regal Frostwing', 'awakened')
 on conflict (id) do update set
   slug = excluded.slug, name = excluded.name, pet_type = excluded.pet_type;
 
