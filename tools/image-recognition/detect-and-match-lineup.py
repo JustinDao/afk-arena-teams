@@ -860,14 +860,14 @@ def assemble_ts_compact_7_teams(img):
                 fg_l = _fg_frac(x_left + round(2 * sx), outer_w)
                 fg_r = _fg_frac(x_right + sub_w - outer_w - round(2 * sx), outer_w)
                 fg_m = _fg_frac(x_mid + round(6 * sx), max(10, sub_w - round(12 * sx)))
-                if (fg_l >= 0.45 and fg_r >= 0.38) or (fg_r >= 0.45 and fg_l >= 0.38):
+                if (fg_l >= 0.45 and fg_r >= 0.32) or (fg_r >= 0.45 and fg_l >= 0.32):
                     slot_subs.append([x_left, sub_y, sub_w, sub_w])
                     slot_subs.append([x_right, sub_y, sub_w, sub_w])
-                elif fg_m >= 0.45 and fg_l < 0.45 and fg_r < 0.45:
+                elif fg_m >= 0.45 and fg_l < 0.32 and fg_r < 0.32:
                     slot_subs.append([x_mid, sub_y, sub_w, sub_w])
-                elif fg_l >= 0.45:
+                elif fg_l >= 0.32:
                     slot_subs.append([x_left, sub_y, sub_w, sub_w])
-                elif fg_r >= 0.45:
+                elif fg_r >= 0.32:
                     slot_subs.append([x_right, sub_y, sub_w, sub_w])
             sub_hero_boxes.append(slot_subs)
         teams.append(
@@ -2246,11 +2246,22 @@ def solve_teams(
                     else:
                         s_cand = s_rk[0]
                     sub_mse_cap = 3150.0 if (allowed_hero_slugs and hero_meta[s_cand["id"]]["slug"] in allowed_hero_slugs) else 2600.0
-                    if s_cand["mse"] >= sub_mse_cap and len(s_rk) > 1:
+                    if len(s_rk) > 1:
                         best_raw = min(s_rk[:5], key=lambda x: x["mse"])
-                        if best_raw["mse"] < sub_mse_cap:
+                        if (s_cand["mse"] >= sub_mse_cap and best_raw["mse"] < sub_mse_cap) or (
+                            best_raw["mse"] + 300.0 < s_cand["mse"]
+                        ):
                             s_cand = best_raw
-                    if s_cand["mse"] < sub_mse_cap:
+                    runner_up_mse = min(
+                        (x["mse"] for x in s_rk[:6] if x["id"] != s_cand["id"]),
+                        default=9999.0,
+                    )
+                    effective_sub_cap = (
+                        3050.0
+                        if (runner_up_mse - s_cand["mse"] >= 280.0 and sub_mse_cap < 3050.0)
+                        else sub_mse_cap
+                    )
+                    if s_cand["mse"] < effective_sub_cap:
                         s_slug = hero_meta[s_cand["id"]]["slug"]
                         if s_slug not in opts:
                             opts.append(s_slug)
