@@ -4122,6 +4122,21 @@ def assemble_hfc_cards(img, model):
             ],
             key=lambda p: abs((p[1] + p[3] * 0.5) - ry),
         )
+        # Snap undersized YOLO pet crops (e.g. Pandy Dumpty inner face) to canonical icon_w
+        snapped_pets = []
+        for pb in row_pets:
+            if 0.85 * icon_w <= pb[2] <= 1.15 * icon_w and 0.85 * icon_w <= pb[3] <= 1.15 * icon_w:
+                snapped_pets.append(pb)
+            else:
+                pcx = pb[0] + pb[2] * 0.5
+                pcy = pb[1] + pb[3] * 0.5
+                snapped_pets.append([
+                    max(0, min(W - icon_w, round(pcx - icon_w * 0.5))),
+                    max(0, min(H - icon_w, round(pcy - icon_w * 0.5))),
+                    icon_w,
+                    icon_w,
+                ])
+        row_pets = snapped_pets
         pet_box = row_pets[0] if row_pets else [round(pet_x_frac * W), top_y, icon_w, icon_w]
 
         # OCR the card header strip directly above the hero row for comp label & damage (~35.5B)
@@ -5593,6 +5608,11 @@ def detect_and_assemble_teams_for_image(
             teams_geom.extend(
                 assemble_row_5_col_team(img, round_norm, round_num=len(teams_geom) + 1)
             )
+        if not teams_geom and guide_kind is None and H / float(W) >= 2.1:
+            hfc_geom = assemble_hfc_cards(img, model)
+            if hfc_geom:
+                teams_geom = hfc_geom
+                guide_kind = "hfc"
     # 2. Compact 5-to-7-team Treasure Scramble sheet (e.g. 800x1800 h03e45jpfk1i1.png, or 5T/6T)
     elif 740 <= W <= 860 and 1200 <= H <= 2000:
         teams_geom = assemble_ts_compact_7_teams(img)
