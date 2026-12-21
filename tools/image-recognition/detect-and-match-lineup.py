@@ -773,7 +773,16 @@ def assemble_staggered_teams(img, norm_boxes):
             and not has_front_top_for_y0
             and y_0 > dy
         ) or (len(left_col) < 3 and left_col[0][1] > right_col[0][1] + 0.75 * dy and y_0 > dy):
-            y_0 = y_0 - dy
+            # When left_col is missing slot 3 (top-left) and right_col has both front heroes,
+            # anchor dy and y_0 using the two bottom-most right_col boxes (slots 1 & 2).
+            if len(right_col) >= 2:
+                r_dy = right_col[-1][1] - right_col[-2][1]
+                if round(med_w * 1.40) <= r_dy <= round(med_w * 1.85):
+                    dy = max(round(med_w * 1.50), min(round(med_w * 1.75), r_dy))
+                y_0_from_r = round(right_col[-2][1] - 0.5 * dy)
+                y_0 = y_0_from_r if abs(y_0_from_r - (y_0 - dy)) <= round(0.65 * dy) else (y_0 - dy)
+            else:
+                y_0 = y_0 - dy
 
         pet_cands = [
             b[1]
@@ -2786,6 +2795,33 @@ def decode_left_panel_rounds(img, matcher, type_tensors, hero_meta, pet_meta, pr
             in_seg = False
     if in_seg and min(5980, left_panel.shape[0]) - y_start >= 75:
         row_segs.append((y_start, min(5980, left_panel.shape[0])))
+
+    # Split vertically merged rows (when two stacked rows touch without row_fill <= 0.35)
+    normal_hs = [y1 - y0 for y0, y1 in row_segs if 75 <= (y1 - y0) <= 135]
+    med_seg_h = float(np.median(normal_hs)) if normal_hs else 92.0
+    split_thresh = max(145, round(med_seg_h * 1.55))
+    refined_segs = []
+    for y0, y1 in row_segs:
+        seg_h = y1 - y0
+        if seg_h >= split_thresh:
+            n_rows = max(2, round(seg_h / med_seg_h))
+            cuts = [y0]
+            for k in range(1, n_rows):
+                exp_y = y0 + round(k * seg_h / n_rows)
+                lo = max(cuts[-1] + 65, exp_y - 18)
+                hi = min(y1 - 65, exp_y + 18)
+                if hi > lo:
+                    best_y = lo + int(np.argmin(row_fill[lo : hi + 1]))
+                    cuts.append(best_y)
+                else:
+                    cuts.append(exp_y)
+            cuts.append(y1)
+            for a, b in zip(cuts[:-1], cuts[1:]):
+                if b - a >= 65:
+                    refined_segs.append((a, b))
+        else:
+            refined_segs.append((y0, y1))
+    row_segs = refined_segs
 
     rounds = []
     for seg in row_segs:
