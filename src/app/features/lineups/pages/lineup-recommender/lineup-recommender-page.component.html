@@ -1,5 +1,6 @@
-<div class="lineup-recommender-body">
+<div class="lineup-recommender-body" [class.lineup-recommender-body--embedded]="embedded()">
   <div class="controls-bar">
+      @if (!embedded()) {
       <div class="control-row" role="group" aria-label="Game mode">
         <span class="control-label">Mode</span>
         <div class="seg">
@@ -13,9 +14,10 @@
           }
         </div>
       </div>
+      }
 
       @if (activeMode(); as mode) {
-        @if (showTargetSelector()) {
+        @if (!embedded() && showTargetSelector()) {
           @if (mode.slug === 'hunting-fields-contract') {
             <div class="control-row" role="group" aria-label="Hunting Fields Contract filters">
               <span class="control-label">Contract</span>
@@ -70,7 +72,7 @@
           }
         }
 
-        @if (variableTeamCountOptions().length > 0) {
+        @if (!embedded() && variableTeamCountOptions().length > 0) {
           <div class="control-row" role="group" aria-label="Number of teams">
             <span class="control-label">Teams</span>
             <div class="seg">

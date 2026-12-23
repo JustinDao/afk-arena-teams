@@ -4,6 +4,27 @@
     <p>{{ store.activeMode().rules }}</p>
   </section>
 
+  @if (supportsRecommended()) {
+    <div class="mode-view-tabs" role="tablist" aria-label="Lineup view">
+      <button
+        mat-button
+        type="button"
+        class="mode-view-tab"
+        role="tab"
+        [attr.aria-selected]="activeView() === 'guides'"
+        (click)="setView('guides')"
+      >Community guides</button>
+      <button
+        mat-button
+        type="button"
+        class="mode-view-tab"
+        role="tab"
+        [attr.aria-selected]="activeView() === 'recommended'"
+        (click)="setView('recommended')"
+      >Recommended for my roster</button>
+    </div>
+  }
+
   <section class="toolbar">
     <div class="toolbar-top">
       <div class="toolbar-filters">
@@ -12,7 +33,7 @@
             Boss
             <app-select
               [options]="hfcBossOptions()"
-              [value]="store.targetBoss() ?? ''"
+              [value]="activeHfcBossValue()"
               ariaLabel="Boss"
               (valueChange)="setTargetBossValue($event)"
             />
@@ -21,7 +42,7 @@
             Buff
             <app-select
               [options]="hfcBuffOptions()"
-              [value]="store.targetBuff() ?? ''"
+              [value]="activeHfcBuffValue()"
               ariaLabel="Buff"
               (valueChange)="setTargetBuffValue($event)"
             />
@@ -31,18 +52,25 @@
             {{ store.activeMode().targetLabel }}
             <app-select
               [options]="ncTargetOptions()"
-              [value]="store.target() ?? ''"
+              [value]="activeNcTargetValue()"
               [ariaLabel]="store.activeMode().targetLabel"
               (valueChange)="setTargetValue($event)"
             />
           </label>
-        } @else {
+        } @else if (activeView() === 'guides' || (store.mode() !== 'temporal-rift' && store.mode() !== 'abyssal-expedition')) {
           <div class="row-wrap" role="group" [attr.aria-label]="store.activeMode().targetLabel">
-            <button mat-button class="chip" [attr.aria-pressed]="!store.target()" (click)="store.setTarget(null)">
-              {{ store.activeMode().targetAll }}
-            </button>
+            @if (activeView() === 'guides') {
+              <button mat-button class="chip" [attr.aria-pressed]="!store.target()" (click)="store.setTarget(null)">
+                {{ store.activeMode().targetAll }}
+              </button>
+            }
             @for (target of store.activeMode().targets; track $index) {
-              <button mat-button class="chip" [attr.aria-pressed]="store.target() === target" (click)="store.setTarget(target)">
+              <button
+                mat-button
+                class="chip"
+                [attr.aria-pressed]="activeView() === 'recommended' ? recommendedTarget() === target : store.target() === target"
+                (click)="store.setTarget(target)"
+              >
                 {{ target }}
               </button>
             }
@@ -52,57 +80,76 @@
         @if (store.activeMode().variable; as variable) {
           <div class="row-wrap" role="group" aria-label="Number of teams">
             <span class="muted">Teams</span>
-            <button mat-button class="chip" [attr.aria-pressed]="store.teamCount() === null" (click)="store.setTeamCount(null)">All</button>
+            @if (activeView() === 'guides') {
+              <button mat-button class="chip" [attr.aria-pressed]="store.teamCount() === null" (click)="store.setTeamCount(null)">All</button>
+            }
             @for (count of teamCounts(variable); track count) {
-              <button mat-button class="chip" [attr.aria-pressed]="store.teamCount() === count" (click)="store.setTeamCount(count)">{{ count }}</button>
+              <button
+                mat-button
+                class="chip"
+                [attr.aria-pressed]="activeView() === 'recommended' ? activeRecommendedTeamCount() === count : store.teamCount() === count"
+                (click)="store.setTeamCount(count)"
+              >{{ count }}</button>
             }
           </div>
         }
       </div>
 
-      <label class="check sort-select">
-        Sort
-        <app-select
-          [options]="sortOptions"
-          [value]="store.sort()"
-          ariaLabel="Sort"
-          (valueChange)="setSortValue($event)"
-        />
-      </label>
-    </div>
-
-    <div class="roster-filter-row">
-      @if (store.rosterCount()) {
-        <label
-          class="check roster-toggle"
-          appTooltip="Filter lineups against your saved heroes and pets"
-        >
-          <input type="checkbox" [checked]="store.useRoster()" (change)="store.setUseRoster(checkboxValue($event))">
-          Match my roster
+      @if (activeView() === 'guides') {
+        <label class="check sort-select">
+          Sort
+          <app-select
+            [options]="sortOptions"
+            [value]="store.sort()"
+            ariaLabel="Sort"
+            (valueChange)="setSortValue($event)"
+          />
         </label>
-        @if (store.useRoster()) {
-          <div class="seg" role="group" aria-label="Match mode">
-            <button mat-button [attr.aria-pressed]="store.match() === 'strict'" (click)="store.setMatch('strict')">I own every hero</button>
-            <button mat-button [attr.aria-pressed]="store.match() === 'partial'" (click)="store.setMatch('partial')">Show near misses</button>
-          </div>
-          @if (store.activeMode().variable || (store.activeMode().formations?.length ?? 0) > 1) {
-            <div class="seg" role="group" aria-label="Scope">
-              <button mat-button [attr.aria-pressed]="store.scope() === 'all'" (click)="store.setScope('all')">Whole loadout</button>
-              <button mat-button [attr.aria-pressed]="store.scope() === 'slot'" (click)="store.setScope('slot')">Any single slot</button>
-            </div>
-          }
-          <label class="check">
-            <input type="checkbox" [checked]="store.checkInvestment()" (change)="store.setCheckInvestment(checkboxValue($event))">
-            Check hero level, investments &amp; pet level
-          </label>
-        }
-      } @else {
-        <a mat-button class="btn" routerLink="/roster/heroes">Add your heroes to filter lineups</a>
       }
     </div>
+
+    @if (activeView() === 'guides') {
+      <div class="roster-filter-row">
+        @if (store.rosterCount()) {
+          <label
+            class="check roster-toggle"
+            appTooltip="Filter lineups against your saved heroes and pets"
+          >
+            <input type="checkbox" [checked]="store.useRoster()" (change)="store.setUseRoster(checkboxValue($event))">
+            Match my roster
+          </label>
+          @if (store.useRoster()) {
+            <div class="seg" role="group" aria-label="Match mode">
+              <button mat-button [attr.aria-pressed]="store.match() === 'strict'" (click)="store.setMatch('strict')">I own every hero</button>
+              <button mat-button [attr.aria-pressed]="store.match() === 'partial'" (click)="store.setMatch('partial')">Show near misses</button>
+            </div>
+            @if (store.activeMode().variable || (store.activeMode().formations?.length ?? 0) > 1) {
+              <div class="seg" role="group" aria-label="Scope">
+                <button mat-button [attr.aria-pressed]="store.scope() === 'all'" (click)="store.setScope('all')">Whole loadout</button>
+                <button mat-button [attr.aria-pressed]="store.scope() === 'slot'" (click)="store.setScope('slot')">Any single slot</button>
+              </div>
+            }
+            <label class="check">
+              <input type="checkbox" [checked]="store.checkInvestment()" (change)="store.setCheckInvestment(checkboxValue($event))">
+              Check hero level, investments &amp; pet level
+            </label>
+          }
+        } @else {
+          <a mat-button class="btn" routerLink="/roster/heroes">Add your heroes to filter lineups</a>
+        }
+      </div>
+    }
   </section>
 
-  @if (!auth.configured || store.backendReady()) {
+  @if (activeView() === 'recommended') {
+    <app-lineup-recommender-page
+      [embedded]="true"
+      [externalMode]="store.mode()"
+      [externalTarget]="recommendedTarget()"
+      [externalTeamCount]="activeRecommendedTeamCount()"
+    />
+  } @else {
+    @if (!auth.configured || store.backendReady()) {
     <div class="results-bar">
       <span class="results-count">{{ countLabel(store.visibleSubmissions().length, 'lineup') }}</span>
       @if (hasActiveFilters() && store.visibleSubmissions().length > 0) {
@@ -144,4 +191,5 @@
       </div>
     }
   </section>
+  }
 </main>

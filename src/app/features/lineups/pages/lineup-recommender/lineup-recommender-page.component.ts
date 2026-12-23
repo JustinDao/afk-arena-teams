@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -76,6 +76,11 @@ export class LineupRecommenderPageComponent {
   readonly formatKillTime = formatKillTime;
   readonly formatDamage = formatDamage;
   readonly tsTeamCounts = [2, 3, 4, 5, 6, 7] as const;
+
+  readonly embedded = input<boolean>(false);
+  readonly externalMode = input<string | null>(null);
+  readonly externalTarget = input<string | null>(null);
+  readonly externalTeamCount = input<number | null>(null);
 
   readonly selectedModeSlug = signal<RecommendedLineupModeSlug>('nightmare-corridor');
   readonly selectedTarget = signal<string>('');
@@ -655,6 +660,29 @@ export class LineupRecommenderPageComponent {
         void this.store.loadCollections();
       }
     });
+    effect(() => {
+      if (!this.embedded()) return;
+      const extMode = this.externalMode();
+      if (extMode && RECOMMENDED_LINEUP_MODE_SLUGS.includes(extMode as RecommendedLineupModeSlug)) {
+        if (this.selectedModeSlug() !== extMode) {
+          this.selectedModeSlug.set(extMode as RecommendedLineupModeSlug);
+          this.selectedOptionIndex.set(0);
+          this.altDrawerSlotKey.set(null);
+        }
+      }
+      const extTarget = this.externalTarget() ?? '';
+      if (this.selectedTarget() !== extTarget) {
+        this.selectedTarget.set(extTarget);
+        this.selectedOptionIndex.set(0);
+        this.altDrawerSlotKey.set(null);
+      }
+      const extCount = this.externalTeamCount();
+      if (this.variableTeamCount() !== extCount) {
+        this.variableTeamCount.set(extCount);
+        this.selectedOptionIndex.set(0);
+        this.altDrawerSlotKey.set(null);
+      }
+    });
     // Backfill cached names for any previously saved ID-only excluded mercs/heroes once heroes load.
     effect(() => {
       const names = this.heroNameById();
@@ -1076,12 +1104,28 @@ export class LineupRecommenderPageComponent {
       const owned = assignment.assigned;
       const ownedLvl = assignment.assignedLevel ? `Lv.${assignment.assignedLevel}` : '';
       const statsText = this.formatOwnedNodes(owned);
+      const targetDesired = [...new Set(
+        (assignment.target?.nodes ?? [])
+          .filter((n) => n.stat !== 'skill_level')
+          .map((n) => collectionNodeLabel(n.stat)),
+      )];
+      const closeReasons: string[] = [];
+      if (assignment.status === 'close') {
+        if (assignment.targetLevel && (assignment.assignedLevel ?? 0) < assignment.targetLevel) {
+          closeReasons.push(`needs Lv.${assignment.targetLevel}`);
+        }
+        if (targetDesired.length > 0 && assignment.matchedStats.length === 0) {
+          closeReasons.push(`target wants ${targetDesired.join(' / ')}`);
+        }
+      }
+      const closeWhy = closeReasons.length > 0 ? ` — ${closeReasons.join(', ')}` : '';
       const prefix = assignment.status === 'exact'
         ? 'Equip your'
         : assignment.status === 'close'
           ? 'Closest owned match:'
           : 'Fallback same-class owned:';
-      return `${prefix} ${owned.name} (${ownedLvl}${statsText ? `, ${statsText}` : ''}). Target: ${targetName} ${targetLvl}${inferredNote}`.trim();
+      const targetStatsSuffix = targetDesired.length > 0 ? ` (${targetDesired.join(' / ')})` : '';
+      return `${prefix} ${owned.name} (${ownedLvl}${statsText ? `, ${statsText}` : ''})${closeWhy}. Target: ${targetName} ${targetLvl}${targetStatsSuffix}${inferredNote}`.trim();
     }
     return `Missing collection: target ${targetName} ${targetLvl}${inferredNote}`.trim();
   }

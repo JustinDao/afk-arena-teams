@@ -1,40 +1,25 @@
 import { ChangeDetectionStrategy, Component, effect, inject } from '@angular/core';
-import { MatButtonModule } from '@angular/material/button';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterOutlet } from '@angular/router';
 import { LineupsStore } from '../../lineups.store';
 
 @Component({
   selector: 'app-recommender-v2-page',
   standalone: true,
-  imports: [MatButtonModule, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RouterLink, RouterOutlet],
   template: `
     <main class="recommender-v2-page">
       <section class="panel" aria-labelledby="recommender-v2-title">
         <div class="panel-header">
           <div>
-            <h2 id="recommender-v2-title">Recommendations</h2>
+            <h2 id="recommender-v2-title">Investment recommendations</h2>
             <p class="rules">
-              Personalized investment priorities and conflict-free team lineups modeled from community submissions.
+              Personalized hero, pet, and collection upgrade priorities modeled from community submissions.
+              For roster-based team lineups, open the
+              <a routerLink="/nightmare-corridor" [queryParams]="{ view: 'recommended' }">Recommended tab</a>
+              on any game mode.
             </p>
           </div>
         </div>
-
-        <nav class="v2-tabs" aria-label="Recommender V2 sections">
-          <a
-            mat-button
-            routerLink="investments"
-            routerLinkActive
-            #investmentsLink="routerLinkActive"
-            [attr.aria-current]="investmentsLink.isActive ? 'page' : null"
-          >Investments</a>
-          <a
-            mat-button
-            routerLink="lineups"
-            routerLinkActive
-            #lineupsLink="routerLinkActive"
-            [attr.aria-current]="lineupsLink.isActive ? 'page' : null"
-          >Lineups</a>
-        </nav>
 
         <router-outlet />
       </section>
@@ -52,39 +37,9 @@ import { LineupsStore } from '../../lineups.store';
       border-radius: 0;
     }
 
-    .v2-title-row {
-      display: flex;
-      align-items: center;
-      gap: var(--app-space-2);
-    }
-
-    .v2-badge {
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: color-mix(in srgb, var(--app-primary) 16%, transparent);
+    .recommender-v2-page .rules a {
       color: var(--app-primary);
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-    }
-
-    .v2-tabs {
-      display: flex;
-      gap: var(--app-space-1);
-      margin-block: var(--app-space-3);
-      border-bottom: 1px solid var(--app-line);
-    }
-
-    .v2-tabs a {
-      border-bottom: 3px solid transparent;
-      border-radius: 0;
-      color: var(--app-muted);
-      font-weight: 600;
-    }
-
-    .v2-tabs a[aria-current='page'] {
-      border-bottom-color: var(--app-primary);
-      color: var(--app-ink);
+      text-decoration: underline;
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

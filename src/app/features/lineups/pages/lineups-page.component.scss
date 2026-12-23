@@ -9,6 +9,25 @@
   color: var(--app-muted);
 }
 
+.mode-view-tabs {
+  display: flex;
+  gap: var(--app-space-1);
+  margin: var(--app-space-3) 0 0;
+  border-bottom: 1px solid var(--app-line);
+}
+
+.mode-view-tab {
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--app-muted);
+  font-weight: 600;
+}
+
+.mode-view-tab[aria-selected='true'] {
+  border-bottom-color: var(--app-primary);
+  color: var(--app-ink);
+}
+
 .toolbar {
   display: flex;
   flex-direction: column;

@@ -1,4 +1,8 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
+
+const redirectToRecommendedLineups = () =>
+  inject(Router).createUrlTree(['/nightmare-corridor'], { queryParams: { view: 'recommended' } });
 
 export const MODE_PATHS: Readonly<Record<string, string>> = {
   'treasure-scramble': '/treasure-scramble',
@@ -65,7 +69,7 @@ export const APP_ROUTES: Routes = [
   {
     path: 'lineup-recommender',
     pathMatch: 'full',
-    redirectTo: 'recommendations/lineups',
+    redirectTo: redirectToRecommendedLineups,
   },
   {
     path: 'recommender-v2',
@@ -75,7 +79,7 @@ export const APP_ROUTES: Routes = [
   {
     path: 'recommender-v2/lineups',
     pathMatch: 'full',
-    redirectTo: 'recommendations/lineups',
+    redirectTo: redirectToRecommendedLineups,
   },
   {
     path: 'recommender-v2/investments',
@@ -109,10 +113,8 @@ export const APP_ROUTES: Routes = [
       },
       {
         path: 'lineups',
-        loadComponent: () =>
-          import('./features/lineups/pages/lineup-recommender/lineup-recommender-page.component').then(
-            (m) => m.LineupRecommenderPageComponent,
-          ),
+        pathMatch: 'full',
+        redirectTo: redirectToRecommendedLineups,
       },
     ],
   },
