@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 
 const redirectToRecommendedLineups = () =>
-  inject(Router).createUrlTree(['/nightmare-corridor'], { queryParams: { view: 'recommended' } });
+  inject(Router).createUrlTree(['/nightmare-corridor/recommended']);
 
 export const MODE_PATHS: Readonly<Record<string, string>> = {
   'treasure-scramble': '/treasure-scramble',
@@ -38,12 +38,18 @@ export const APP_ROUTES: Routes = [
   { path: 'trift', pathMatch: 'full', redirectTo: 'temporal-rift' },
   { path: 'hfc', pathMatch: 'full', redirectTo: 'hunting-fields-contract' },
   { path: 'abex', pathMatch: 'full', redirectTo: 'abyssal-expedition' },
-  { path: 'treasure-scramble', loadComponent: lineupsPage, data: { mode: 'treasure-scramble' } },
-  { path: 'cursed-realm', loadComponent: lineupsPage, data: { mode: 'cursed-realm' } },
-  { path: 'nightmare-corridor', loadComponent: lineupsPage, data: { mode: 'nightmare-corridor' } },
-  { path: 'temporal-rift', loadComponent: lineupsPage, data: { mode: 'temporal-rift' } },
-  { path: 'hunting-fields-contract', loadComponent: lineupsPage, data: { mode: 'hunting-fields-contract' } },
-  { path: 'abyssal-expedition', loadComponent: lineupsPage, data: { mode: 'abyssal-expedition' } },
+  { path: 'treasure-scramble', loadComponent: lineupsPage, data: { mode: 'treasure-scramble', view: 'guides' } },
+  { path: 'treasure-scramble/recommended', loadComponent: lineupsPage, data: { mode: 'treasure-scramble', view: 'recommended' } },
+  { path: 'cursed-realm', loadComponent: lineupsPage, data: { mode: 'cursed-realm', view: 'guides' } },
+  { path: 'cursed-realm/recommended', loadComponent: lineupsPage, data: { mode: 'cursed-realm', view: 'recommended' } },
+  { path: 'nightmare-corridor', loadComponent: lineupsPage, data: { mode: 'nightmare-corridor', view: 'guides' } },
+  { path: 'nightmare-corridor/recommended', loadComponent: lineupsPage, data: { mode: 'nightmare-corridor', view: 'recommended' } },
+  { path: 'temporal-rift', loadComponent: lineupsPage, data: { mode: 'temporal-rift', view: 'guides' } },
+  { path: 'temporal-rift/recommended', loadComponent: lineupsPage, data: { mode: 'temporal-rift', view: 'recommended' } },
+  { path: 'hunting-fields-contract', loadComponent: lineupsPage, data: { mode: 'hunting-fields-contract', view: 'guides' } },
+  { path: 'hunting-fields-contract/recommended', loadComponent: lineupsPage, data: { mode: 'hunting-fields-contract', view: 'recommended' } },
+  { path: 'abyssal-expedition', loadComponent: lineupsPage, data: { mode: 'abyssal-expedition', view: 'guides' } },
+  { path: 'abyssal-expedition/recommended', loadComponent: lineupsPage, data: { mode: 'abyssal-expedition', view: 'recommended' } },
   {
     path: 'lineup/:id',
     loadComponent: () => import('./features/lineups/pages/lineup-detail-page.component').then((m) => m.LineupDetailPageComponent),

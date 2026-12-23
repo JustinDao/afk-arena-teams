@@ -60,7 +60,7 @@
         } @else if (activeView() === 'guides' || (store.mode() !== 'temporal-rift' && store.mode() !== 'abyssal-expedition')) {
           <div class="row-wrap" role="group" [attr.aria-label]="store.activeMode().targetLabel">
             @if (activeView() === 'guides') {
-              <button mat-button class="chip" [attr.aria-pressed]="!store.target()" (click)="store.setTarget(null)">
+              <button mat-button class="chip" [attr.aria-pressed]="!store.target()" (click)="setTargetValue(null)">
                 {{ store.activeMode().targetAll }}
               </button>
             }
@@ -69,7 +69,7 @@
                 mat-button
                 class="chip"
                 [attr.aria-pressed]="activeView() === 'recommended' ? recommendedTarget() === target : store.target() === target"
-                (click)="store.setTarget(target)"
+                (click)="setTargetValue(target)"
               >
                 {{ target }}
               </button>
@@ -81,14 +81,14 @@
           <div class="row-wrap" role="group" aria-label="Number of teams">
             <span class="muted">Teams</span>
             @if (activeView() === 'guides') {
-              <button mat-button class="chip" [attr.aria-pressed]="store.teamCount() === null" (click)="store.setTeamCount(null)">All</button>
+              <button mat-button class="chip" [attr.aria-pressed]="store.teamCount() === null" (click)="setTeamCountValue(null)">All</button>
             }
             @for (count of teamCounts(variable); track count) {
               <button
                 mat-button
                 class="chip"
                 [attr.aria-pressed]="activeView() === 'recommended' ? activeRecommendedTeamCount() === count : store.teamCount() === count"
-                (click)="store.setTeamCount(count)"
+                (click)="setTeamCountValue(count)"
               >{{ count }}</button>
             }
           </div>
@@ -115,22 +115,22 @@
             class="check roster-toggle"
             appTooltip="Filter lineups against your saved heroes and pets"
           >
-            <input type="checkbox" [checked]="store.useRoster()" (change)="store.setUseRoster(checkboxValue($event))">
+            <input type="checkbox" [checked]="store.useRoster()" (change)="setUseRosterValue(checkboxValue($event))">
             Match my roster
           </label>
           @if (store.useRoster()) {
             <div class="seg" role="group" aria-label="Match mode">
-              <button mat-button [attr.aria-pressed]="store.match() === 'strict'" (click)="store.setMatch('strict')">I own every hero</button>
-              <button mat-button [attr.aria-pressed]="store.match() === 'partial'" (click)="store.setMatch('partial')">Show near misses</button>
+              <button mat-button [attr.aria-pressed]="store.match() === 'strict'" (click)="setMatchValue('strict')">I own every hero</button>
+              <button mat-button [attr.aria-pressed]="store.match() === 'partial'" (click)="setMatchValue('partial')">Show near misses</button>
             </div>
             @if (store.activeMode().variable || (store.activeMode().formations?.length ?? 0) > 1) {
               <div class="seg" role="group" aria-label="Scope">
-                <button mat-button [attr.aria-pressed]="store.scope() === 'all'" (click)="store.setScope('all')">Whole loadout</button>
-                <button mat-button [attr.aria-pressed]="store.scope() === 'slot'" (click)="store.setScope('slot')">Any single slot</button>
+                <button mat-button [attr.aria-pressed]="store.scope() === 'all'" (click)="setScopeValue('all')">Whole loadout</button>
+                <button mat-button [attr.aria-pressed]="store.scope() === 'slot'" (click)="setScopeValue('slot')">Any single slot</button>
               </div>
             }
             <label class="check">
-              <input type="checkbox" [checked]="store.checkInvestment()" (change)="store.setCheckInvestment(checkboxValue($event))">
+              <input type="checkbox" [checked]="store.checkInvestment()" (change)="setCheckInvestmentValue(checkboxValue($event))">
               Check hero level, investments &amp; pet level
             </label>
           }

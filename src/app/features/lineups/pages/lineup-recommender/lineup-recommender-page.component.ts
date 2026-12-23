@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Params, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
 import { HeroIconService } from '../../../../core/hero-icons/hero-icon.service';
@@ -70,6 +70,8 @@ export class LineupRecommenderPageComponent {
   readonly auth = inject(AuthService);
   readonly lineupView = inject(LineupViewPreferencesService);
   private readonly heroIcons = inject(HeroIconService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly layout = FORMATION_LAYOUT;
   readonly countLabel = countLabel;
@@ -654,6 +656,14 @@ export class LineupRecommenderPageComponent {
   });
 
   constructor() {
+    const qp = this.route.snapshot.queryParamMap;
+    if (qp.get('strict') === '1') this.strictInvestment.set(true);
+    if (qp.get('merc') === '0') this.allowMerc.set(false);
+    const optRaw = qp.get('opt');
+    if (optRaw && /^[1-3]$/.test(optRaw)) {
+      this.selectedOptionIndex.set(Number(optRaw) - 1);
+    }
+
     effect(() => {
       if (this.store.backendReady()) {
         void this.store.loadRosterDetails();
@@ -760,17 +770,31 @@ export class LineupRecommenderPageComponent {
   }
 
   toggleStrictInvestment(): void {
-    this.strictInvestment.update((v) => !v);
+    const next = !this.strictInvestment();
+    this.strictInvestment.set(next);
     this.selectedOptionIndex.set(0);
+    this.syncRecommenderParams({ strict: next ? '1' : null, opt: null });
   }
 
   toggleAllowMerc(): void {
-    this.allowMerc.update((v) => !v);
+    const next = !this.allowMerc();
+    this.allowMerc.set(next);
     this.selectedOptionIndex.set(0);
+    this.syncRecommenderParams({ merc: next ? null : '0', opt: null });
   }
 
   selectOption(index: number): void {
     this.selectedOptionIndex.set(index);
+    this.syncRecommenderParams({ opt: index > 0 ? String(index + 1) : null });
+  }
+
+  private syncRecommenderParams(partial: Params): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: partial,
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   onExcludeQueryInput(event: Event): void {

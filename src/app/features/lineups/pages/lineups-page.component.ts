@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ViewEncapsulation, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from '@angular/router';
+import { combineLatest } from 'rxjs';
+import { MODE_PATHS } from '../../../app.routes';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AppSelectComponent, AppSelectOption } from '../../../shared/components/app-select/app-select.component';
 import { AppTooltipDirective } from '../../../shared/directives/app-tooltip.directive';
@@ -11,7 +13,6 @@ import { countLabel } from '../plural';
 import { RECOMMENDED_LINEUP_MODE_SLUGS } from '../recommender/lineup-recommender';
 import { LineupRecommenderPageComponent } from './lineup-recommender/lineup-recommender-page.component';
 
-const LINEUPS_VIEW_STORAGE_KEY = 'll.lineups.view';
 export type LineupsPageView = 'guides' | 'recommended';
 
 @Component({
@@ -37,7 +38,7 @@ export class LineupsPageComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  readonly view = signal<LineupsPageView>(this.readSavedView());
+  readonly view = signal<LineupsPageView>('guides');
 
   readonly supportsRecommended = computed(() =>
     (RECOMMENDED_LINEUP_MODE_SLUGS as readonly string[]).includes(this.store.mode()),
@@ -49,49 +50,101 @@ export class LineupsPageComponent {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
-    this.route.data
+    combineLatest([this.route.data, this.route.queryParamMap])
       .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe(({ mode }) => {
-        if (typeof mode === 'string' && this.store.mode() !== mode) this.store.setMode(mode);
-      });
-    this.route.queryParamMap
-      .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe((params) => {
-        const requested = params.get('view');
-        if (requested === 'recommended' || requested === 'guides') {
-          this.view.set(requested);
-          this.writeSavedView(requested);
+      .subscribe(([data, params]) => {
+        const mode = data['mode'];
+        if (typeof mode === 'string' && this.store.mode() !== mode) {
+          this.store.setMode(mode);
         }
+        const routeView: LineupsPageView = data['view'] === 'recommended' ? 'recommended' : 'guides';
+        if (this.view() !== routeView) {
+          this.view.set(routeView);
+        }
+        this.applyQueryParams(params);
       });
   }
 
   setView(next: LineupsPageView): void {
-    this.view.set(next);
-    this.writeSavedView(next);
+    if (next === this.activeView()) return;
+    const base = MODE_PATHS[this.store.mode()] ?? `/${this.store.mode()}`;
+    const targetPath = next === 'recommended' ? `${base}/recommended` : base;
+    const sharedParams: Params = {
+      target: this.store.target() || null,
+      boss: this.store.targetBoss() || null,
+      buff: this.store.targetBuff() || null,
+      teams: this.store.teamCount() !== null ? String(this.store.teamCount()) : null,
+    };
+    void this.router.navigate([targetPath], { queryParams: sharedParams });
+  }
+
+  private applyQueryParams(params: ParamMap): void {
+    const target = params.get('target');
+    if (this.store.target() !== (target || null)) {
+      this.store.setTarget(target || null);
+    }
+
+    const boss = params.get('boss');
+    if (this.store.targetBoss() !== (boss || null)) {
+      this.store.setTargetBoss(boss || null);
+    }
+
+    const buff = params.get('buff');
+    if (this.store.targetBuff() !== (buff || null)) {
+      this.store.setTargetBuff(buff || null);
+    }
+
+    const teamsRaw = params.get('teams');
+    const parsedTeams = teamsRaw !== null && /^\d+$/.test(teamsRaw) ? Number(teamsRaw) : null;
+    if (this.store.teamCount() !== parsedTeams) {
+      this.store.setTeamCount(parsedTeams);
+    }
+
+    const sortRaw = params.get('sort');
+    const sort: 'votes' | 'fewest' | 'new' =
+      sortRaw === 'fewest' || sortRaw === 'new' ? sortRaw : 'votes';
+    if (this.store.sort() !== sort) {
+      this.store.setSort(sort);
+    }
+
+    const rosterRaw = params.get('roster');
+    if (rosterRaw === '1' || rosterRaw === '0') {
+      const useRoster = rosterRaw === '1';
+      if (this.store.useRoster() !== useRoster) {
+        this.store.setUseRoster(useRoster);
+      }
+    }
+
+    const matchRaw = params.get('match');
+    if (matchRaw === 'strict' || matchRaw === 'partial') {
+      if (this.store.match() !== matchRaw) {
+        this.store.setMatch(matchRaw);
+      }
+    }
+
+    const scopeRaw = params.get('scope');
+    if (scopeRaw === 'all' || scopeRaw === 'slot') {
+      if (this.store.scope() !== scopeRaw) {
+        this.store.setScope(scopeRaw);
+      }
+    }
+
+    const invRaw = params.get('inv');
+    if (invRaw === '1' || invRaw === '0') {
+      const checkInv = invRaw === '1';
+      if (this.store.checkInvestment() !== checkInv) {
+        this.store.setCheckInvestment(checkInv);
+      }
+    }
+  }
+
+  private syncQueryParams(partial: Params): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { view: next === 'recommended' ? 'recommended' : null },
+      queryParams: partial,
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-  }
-
-  private readSavedView(): LineupsPageView {
-    try {
-      const saved = globalThis.localStorage?.getItem(LINEUPS_VIEW_STORAGE_KEY);
-      if (saved === 'recommended' || saved === 'guides') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'guides';
-  }
-
-  private writeSavedView(next: LineupsPageView): void {
-    try {
-      globalThis.localStorage?.setItem(LINEUPS_VIEW_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
   }
 
   checkboxValue(event: Event): boolean {
@@ -236,24 +289,63 @@ export class LineupsPageComponent {
   });
 
   setSortValue(value: string): void {
-    this.store.setSort(value === 'fewest' || value === 'new' ? value : 'votes');
+    const next: 'votes' | 'fewest' | 'new' = value === 'fewest' || value === 'new' ? value : 'votes';
+    this.store.setSort(next);
+    this.syncQueryParams({ sort: next === 'votes' ? null : next });
   }
 
-  setTargetValue(value: string): void {
-    this.store.setTarget(value || null);
+  setTargetValue(value: string | null): void {
+    const next = value || null;
+    this.store.setTarget(next);
+    this.syncQueryParams({ target: next });
+  }
+
+  setTeamCountValue(count: number | null): void {
+    this.store.setTeamCount(count);
+    this.syncQueryParams({ teams: count !== null ? String(count) : null });
   }
 
   setTargetBossValue(value: string): void {
     const boss = value || null;
     this.store.setTargetBoss(boss);
     const currentBuff = this.store.targetBuff();
+    let nextBuff = currentBuff;
     if (currentBuff && !this.hfcBuffs().includes(currentBuff)) {
       this.store.setTargetBuff(null);
+      nextBuff = null;
     }
+    this.syncQueryParams({ boss, buff: nextBuff });
   }
 
   setTargetBuffValue(value: string): void {
-    this.store.setTargetBuff(value || null);
+    const buff = value || null;
+    this.store.setTargetBuff(buff);
+    this.syncQueryParams({ buff });
+  }
+
+  setUseRosterValue(enabled: boolean): void {
+    this.store.setUseRoster(enabled);
+    this.syncQueryParams({
+      roster: enabled ? '1' : null,
+      match: enabled && this.store.match() !== 'strict' ? this.store.match() : null,
+      scope: enabled && this.store.scope() !== 'all' ? this.store.scope() : null,
+      inv: enabled && this.store.checkInvestment() ? '1' : null,
+    });
+  }
+
+  setMatchValue(match: 'strict' | 'partial'): void {
+    this.store.setMatch(match);
+    this.syncQueryParams({ match: match === 'strict' ? null : match });
+  }
+
+  setScopeValue(scope: 'all' | 'slot'): void {
+    this.store.setScope(scope);
+    this.syncQueryParams({ scope: scope === 'all' ? null : scope });
+  }
+
+  setCheckInvestmentValue(enabled: boolean): void {
+    this.store.setCheckInvestment(enabled);
+    this.syncQueryParams({ inv: enabled ? '1' : null });
   }
 
   hasActiveFilters(): boolean {
@@ -268,5 +360,6 @@ export class LineupsPageComponent {
     this.store.setTargetBoss(null);
     this.store.setTargetBuff(null);
     this.store.setTeamCount(null);
+    this.syncQueryParams({ target: null, boss: null, buff: null, teams: null });
   }
 }

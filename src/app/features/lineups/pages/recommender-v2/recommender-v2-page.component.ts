@@ -15,7 +15,7 @@ import { LineupsStore } from '../../lineups.store';
             <p class="rules">
               Personalized hero, pet, and collection upgrade priorities modeled from community submissions.
               For roster-based team lineups, open the
-              <a routerLink="/nightmare-corridor" [queryParams]="{ view: 'recommended' }">Recommended tab</a>
+              <a routerLink="/nightmare-corridor/recommended">Recommended tab</a>
               on any game mode.
             </p>
           </div>

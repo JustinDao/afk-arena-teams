@@ -155,15 +155,17 @@ export class AppComponent {
   }
 
   navigateToMode(slug: string): void {
+    const keepRecommended = this.routePath().endsWith('/recommended');
     this.store.setMode(slug);
-    void this.router.navigateByUrl(this.modePath(slug));
+    const base = this.modePath(slug);
+    void this.router.navigateByUrl(keepRecommended ? `${base}/recommended` : base);
   }
 
   private async initializePageData(user: User | null): Promise<void> {
     await this.store.initializeBackend(user);
     const path = this.routePath();
-    if (path.startsWith('roster') || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2')) await this.store.loadRosterDetails();
-    if (path === 'roster/collections' || path === 'submit' || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2')) await this.store.loadCollections();
+    if (path.startsWith('roster') || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2') || path.endsWith('/recommended')) await this.store.loadRosterDetails();
+    if (path === 'roster/collections' || path === 'submit' || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2') || path.endsWith('/recommended')) await this.store.loadCollections();
   }
 
   private isStandalonePage(path: string): boolean {
