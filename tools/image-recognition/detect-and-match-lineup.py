@@ -1639,12 +1639,32 @@ def extract_hero_lookup_sheet(img, matcher, type_tensors, hero_meta, collections
             if best_k:
                 out.append(best_k)
         raw = "".join(out)
-        if raw in ("", "E", "L"):
+        if raw == "":
             return None
+        if raw == "E":
+            return {
+                "si": None,
+                "furn": None,
+                "eng": None,
+                "ascension": "epic",
+                "code": "E",
+                "confidence": 0.95,
+            }
+        if raw == "L":
+            return {
+                "si": None,
+                "furn": None,
+                "eng": None,
+                "ascension": "legendary",
+                "code": "L",
+                "confidence": 0.95,
+            }
         si, furn, eng = 0, 0, 0
+        asc = None
         if raw.startswith("M") and "E" not in raw:
             digits = "".join(ch for ch in raw[1:] if ch.isdigit())
             si = int(digits[:2]) if len(digits) >= 2 else 20
+            asc = "mythic"
         elif "E" in raw:
             left, right = raw.split("E", 1)
             left_d = [ch for ch in left if ch.isdigit()]
@@ -1667,13 +1687,16 @@ def extract_hero_lookup_sheet(img, matcher, type_tensors, hero_meta, collections
                 return None
         if si == 0 and furn == 0 and eng == 0:
             return None
-        return {
+        inv_out = {
             "si": si,
             "furn": furn,
             "eng": eng,
             "code": f"{si:02d}{furn}e{eng}",
             "confidence": 0.95,
         }
+        if asc:
+            inv_out["ascension"] = asc
+        return inv_out
 
     lookup_map = {}
     cell_pad = max(2, round(2 * sx))
