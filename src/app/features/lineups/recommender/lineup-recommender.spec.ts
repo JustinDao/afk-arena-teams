@@ -646,4 +646,62 @@ describe('recommendLineupForMode', () => {
     expect(chosenIds).not.toContain(1);
     expect(chosenIds).toContain(6);
   });
+
+  it('prefers an owned built author-tested guide sub over a below-min-viable Mythic primary', () => {
+    const customTsMode: ModeConfig = {
+      ...tsMode,
+      variable: { min: 1, max: 7, default: 1 },
+    };
+
+    const form = makeFormation('t1', 'Team 1', [1, 2, 3, 4, 5], 1, 18);
+    const formWithGuideSub: Formation = {
+      ...form,
+      heroes: form.heroes.map((h) =>
+        h.hid === 5 ? { ...h, substituteHeroIds: [6] } : h,
+      ),
+    };
+
+    const sub: Submission = {
+      id: 801,
+      mode: 'treasure-scramble',
+      target: 'Frost',
+      up: 20,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'guide',
+      heroLevel: null,
+      forms: [formWithGuideSub],
+    };
+
+    const roster: Record<string, RosterEntry> = {
+      1: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      2: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      // Primary hero 5 is only Mythic (below min-viable Ascended 309e60)
+      5: { inv: '200e0', ascension: 'mythic', si: 20, furn: 0, eng: 0 },
+      // Author-tested guide sub 6 is fully built
+      6: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    const rec = recommendLineupForMode({
+      mode: customTsMode,
+      target: 'Frost',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: [sub],
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes,
+    });
+
+    expect(rec.teams.length).toBe(1);
+    const chosenIds = rec.teams[0].heroes.map((h) => h.pick.hid);
+    expect(chosenIds).toContain(6);
+    expect(chosenIds).not.toContain(5);
+  });
 });

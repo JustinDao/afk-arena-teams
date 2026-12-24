@@ -66,6 +66,7 @@ interface DatabaseSubmissionRow {
       furniture: number | null;
       engraving: number | null;
       ascension: AscensionRank | null;
+      substitute_hero_ids?: number[] | null;
       heroes: { name: string; icon_url: string; faction: string | null; is_awakened: boolean } | null;
     }[];
     formation_collections: {
@@ -182,7 +183,7 @@ export class UserDataService {
     return new Map(((data ?? []) as { submission_id: number; display_name: string }[]).map((row) => [row.submission_id, row.display_name]));
   }
 
-  private static readonly SUBMISSION_SELECT_WITH_RECOMMENDATIONS = 'id,upvotes,hero_level,result,notes,created_at,targets(name),game_modes(slug),formations(id,slot_key,slot_label,slot_order,is_substitute,parent_slot_key,beast,pet_id,pet_level,result_time_seconds,result_damage,sp_hero_id,notes,pets(name,icon_url),formation_heroes(position,hero_id,is_merc,si,furniture,engraving,ascension,heroes(name,icon_url,faction,is_awakened)),formation_collections(hero_id,collection_name,catalog_id,collection_class,nodes,recommendation))';
+  private static readonly SUBMISSION_SELECT_WITH_RECOMMENDATIONS = 'id,upvotes,hero_level,result,notes,created_at,targets(name),game_modes(slug),formations(id,slot_key,slot_label,slot_order,is_substitute,parent_slot_key,beast,pet_id,pet_level,result_time_seconds,result_damage,sp_hero_id,notes,pets(name,icon_url),formation_heroes(position,hero_id,is_merc,si,furniture,engraving,ascension,substitute_hero_ids,heroes(name,icon_url,faction,is_awakened)),formation_collections(hero_id,collection_name,catalog_id,collection_class,nodes,recommendation))';
   private static readonly SUBMISSION_SELECT_LEGACY = 'id,upvotes,hero_level,result,notes,created_at,targets(name),game_modes(slug),formations(id,slot_key,slot_label,slot_order,beast,pet_id,pet_level,result_time_seconds,notes,pets(name,icon_url),formation_heroes(position,hero_id,is_merc,si,furniture,engraving,ascension,heroes(name,icon_url,faction,is_awakened)),formation_collections(hero_id,collection_name,catalog_id,collection_class,nodes))';
 
   async loadSubmissions(): Promise<readonly Submission[]> {
@@ -283,6 +284,9 @@ export class UserDataService {
             inv,
             ascension: hero.ascension ?? defaultAscensionForInvestment(inv) ?? 'ascended',
             merc: hero.is_merc,
+            ...(hero.substitute_hero_ids && hero.substitute_hero_ids.length > 0
+              ? { substituteHeroIds: hero.substitute_hero_ids }
+              : {}),
             collection: collection ? {
               name: collection.collection_name,
               catalogId: collection.catalog_id ?? recommendationCatalogId,

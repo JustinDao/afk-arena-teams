@@ -52,6 +52,7 @@ export interface ModeledCompHero {
   readonly collection: CollectionSnapshot | null;
   readonly collectionSource: ModelInferenceSource;
   readonly collectionSourceDetail?: string;
+  readonly substituteHeroIds?: readonly number[];
 }
 
 export interface ModeledComp {
@@ -758,6 +759,7 @@ export function buildModeledCompsForSlot(
     const petLevelSamples: WeightedSample[] = [];
     const spVotes = new Map<number, number>();
     const collectionsByHero = new Map<number, { snapshot: CollectionSnapshot; weight: number }[]>();
+    const substitutesByHero = new Map<number, Map<number, number>>();
     const subIds = new Set<number>();
 
     for (const item of acc.items) {
@@ -790,6 +792,18 @@ export function buildModeledCompsForSlot(
             collectionsByHero.set(pick.hid, list);
           }
           list.push({ snapshot: pick.collection, weight: item.weight });
+        }
+        if (pick.substituteHeroIds && pick.substituteHeroIds.length > 0) {
+          let subMap = substitutesByHero.get(pick.hid);
+          if (!subMap) {
+            subMap = new Map<number, number>();
+            substitutesByHero.set(pick.hid, subMap);
+          }
+          pick.substituteHeroIds.forEach((subHid, subIdx) => {
+            if (subHid === pick.hid) return;
+            const orderDecay = 1 / (1 + subIdx * 0.15);
+            subMap.set(subHid, (subMap.get(subHid) ?? 0) + item.weight * orderDecay);
+          });
         }
       }
     }
@@ -932,6 +946,14 @@ export function buildModeledCompsForSlot(
         }
       }
 
+      const subWeights = substitutesByHero.get(pick.hid);
+      const substituteHeroIds = subWeights && subWeights.size > 0
+        ? [...subWeights.entries()]
+            .filter(([subHid]) => !compHeroSet.has(subHid))
+            .sort((a, b) => b[1] - a[1])
+            .map(([subHid]) => subHid)
+        : undefined;
+
       return {
         pos: idx,
         hid: pick.hid,
@@ -942,6 +964,7 @@ export function buildModeledCompsForSlot(
         collection: consensusCol,
         collectionSource,
         ...(collectionSourceDetail ? { collectionSourceDetail } : {}),
+        ...(substituteHeroIds && substituteHeroIds.length > 0 ? { substituteHeroIds } : {}),
       };
     });
 

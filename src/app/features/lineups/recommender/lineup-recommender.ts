@@ -25,6 +25,8 @@ import {
   buildInvestmentModel,
   buildModeledCompsForSlot,
   evaluateHeroAgainstTarget,
+  HeroCollectionModel,
+  HeroInvestmentModel,
   HeroInvestmentTarget,
   InvestmentGapDetail,
   ModeledComp,
@@ -181,6 +183,199 @@ function computeCompPerformanceScore(modeSlug: string, comp: ModeledComp): numbe
   return score;
 }
 
+interface HeroPositionProfile {
+  readonly posCounts: readonly [number, number, number, number, number];
+  readonly frontCount: number;
+  readonly backCount: number;
+  readonly total: number;
+}
+
+function buildHeroPositionProfiles(
+  submissions: readonly Submission[],
+  modeSlug: string,
+): ReadonlyMap<number, HeroPositionProfile> {
+  const counts = new Map<number, { pos: [number, number, number, number, number]; front: number; back: number; total: number }>();
+  for (const sub of submissions) {
+    if (sub.mode !== modeSlug) continue;
+    const forms = [...sub.forms, ...(sub.substituteForms ?? [])];
+    for (const form of forms) {
+      for (const h of form.heroes) {
+        const p = Math.max(0, Math.min(4, Math.round(h.pos)));
+        let entry = counts.get(h.hid);
+        if (!entry) {
+          entry = { pos: [0, 0, 0, 0, 0], front: 0, back: 0, total: 0 };
+          counts.set(h.hid, entry);
+        }
+        entry.pos[p] += 1;
+        if (p <= 1) entry.front += 1;
+        else entry.back += 1;
+        entry.total += 1;
+      }
+    }
+  }
+  const out = new Map<number, HeroPositionProfile>();
+  for (const [hid, entry] of counts.entries()) {
+    out.set(hid, {
+      posCounts: entry.pos,
+      frontCount: entry.front,
+      backCount: entry.back,
+      total: entry.total,
+    });
+  }
+  return out;
+}
+
+/** Gentle data-driven tie-breaker bonus for combat position (max +37: +25 exact, +12 front/back). */
+function positionTieBreakerBonus(
+  heroId: number,
+  targetPos: number,
+  profiles: ReadonlyMap<number, HeroPositionProfile>,
+): number {
+  const prof = profiles.get(heroId);
+  if (!prof || prof.total === 0) return 0;
+  const p = Math.max(0, Math.min(4, Math.round(targetPos)));
+  const exactRate = prof.posCounts[p] / prof.total;
+  const sameLineRate = (p <= 1 ? prof.frontCount : prof.backCount) / prof.total;
+  return exactRate * 25 + sameLineRate * 12;
+}
+
+/**
+ * Expand a ModeledComp into itself plus author-tested per-hero guide-substitute variants
+ * (using `hero.substituteHeroIds` captured from community guides).
+ */
+function expandGuideSubVariants(
+  comp: ModeledComp,
+  roster: Readonly<Record<string, RosterEntry>>,
+  excludedHeroSet: ReadonlySet<number>,
+  heroById: ReadonlyMap<number, Hero>,
+  investmentModel: HeroInvestmentModel,
+  collectionModel: HeroCollectionModel,
+  collectionCatalog: readonly CollectionCatalogItem[],
+  positionProfiles: ReadonlyMap<number, HeroPositionProfile>,
+): readonly { readonly comp: ModeledComp; readonly subPenalty: number }[] {
+  const variants: { readonly comp: ModeledComp; readonly subPenalty: number }[] = [
+    { comp, subPenalty: 0 },
+  ];
+
+  const baseHeroIds = new Set(comp.heroIds);
+  const compSig = [...comp.heroIds].sort((a, b) => a - b).join(',');
+
+  const buildSubHero = (orig: ModeledCompHero, subHid: number): ModeledCompHero => {
+    const meta = heroById.get(subHid);
+    const targetInv =
+      investmentModel.resolveHeroOnly(comp.modeSlug, comp.target, comp.slotKey, compSig, subHid)
+      ?? investmentModel.resolve(comp.modeSlug, comp.target, comp.slotKey, compSig, subHid, meta);
+    const colResolved =
+      collectionModel.resolveWithSource(comp.modeSlug, subHid, collectionCatalog)
+      ?? collectionModel.resolveByClass(comp.modeSlug, meta, collectionCatalog);
+    return {
+      pos: orig.pos,
+      hid: subHid,
+      name: meta ? displayHeroName(meta) : `Hero #${subHid}`,
+      iconUrl: meta?.iconUrl,
+      faction: meta?.faction ?? null,
+      target: targetInv,
+      collection: colResolved?.snapshot ?? orig.collection,
+      collectionSource: colResolved?.source ?? orig.collectionSource,
+      ...(colResolved?.sourceDetail ? { collectionSourceDetail: colResolved.sourceDetail } : {}),
+    };
+  };
+
+  interface SlotSubChoice {
+    readonly slotIdx: number;
+    readonly subHid: number;
+    readonly subHero: ModeledCompHero;
+    readonly penalty: number;
+    readonly primaryBroken: boolean;
+  }
+
+  const choicesBySlot: SlotSubChoice[][] = [];
+
+  comp.heroes.forEach((hero, slotIdx) => {
+    const subIds = hero.substituteHeroIds;
+    if (!subIds || subIds.length === 0) return;
+
+    const origGap = evaluateHeroAgainstTarget(hero.hid, hero.target, roster);
+    const primaryBroken = excludedHeroSet.has(hero.hid) || origGap.status === 'missing' || origGap.belowMinViable;
+
+    const slotChoices: SlotSubChoice[] = [];
+    for (let rank = 0; rank < subIds.length; rank += 1) {
+      const subHid = subIds[rank];
+      if (baseHeroIds.has(subHid) || excludedHeroSet.has(subHid)) continue;
+      if (!roster[subHid]) continue;
+      const subHero = buildSubHero(hero, subHid);
+      const subGap = evaluateHeroAgainstTarget(subHid, subHero.target, roster);
+      const posBonus = positionTieBreakerBonus(subHid, hero.pos, positionProfiles);
+      // Small preference penalty for using a guide sub vs primary, gently offset by position fit
+      const subPenalty = Math.max(10, 38 + rank * 12 - posBonus * 0.4);
+      slotChoices.push({
+        slotIdx,
+        subHid,
+        subHero,
+        penalty: subPenalty + (subGap.belowMinViable ? 100 : 0),
+        primaryBroken,
+      });
+    }
+
+    if (slotChoices.length > 0) {
+      slotChoices.sort((a, b) => a.penalty - b.penalty);
+      choicesBySlot.push(slotChoices.slice(0, 2));
+    }
+  });
+
+  if (choicesBySlot.length === 0) return variants;
+
+  const makeVariant = (swaps: readonly SlotSubChoice[]): { readonly comp: ModeledComp; readonly subPenalty: number } => {
+    const heroes = [...comp.heroes];
+    let spHeroId = comp.spHeroId;
+    let totalSubPenalty = 0;
+    const swapTagParts: string[] = [];
+    for (const sw of swaps) {
+      const orig = heroes[sw.slotIdx];
+      heroes[sw.slotIdx] = sw.subHero;
+      if (spHeroId === orig.hid) {
+        const subMeta = heroById.get(sw.subHid);
+        spHeroId = subMeta?.isAwakened ? sw.subHid : null;
+      }
+      totalSubPenalty += sw.penalty;
+      swapTagParts.push(`${sw.slotIdx}:${sw.subHid}`);
+    }
+    return {
+      comp: {
+        ...comp,
+        compKey: `${comp.compKey}__gsub_${swapTagParts.join('_')}`,
+        heroes,
+        heroIds: heroes.map((h) => h.hid),
+        spHeroId,
+      },
+      subPenalty: totalSubPenalty,
+    };
+  };
+
+  // Emit 1-slot author-tested guide sub variants
+  for (const slotChoices of choicesBySlot) {
+    for (const ch of slotChoices) {
+      variants.push(makeVariant([ch]));
+    }
+  }
+
+  // If 2+ slots have missing/excluded/belowMinViable primaries, also emit the best 2-slot combo
+  const brokenSlots = choicesBySlot.filter((sc) => sc[0]?.primaryBroken);
+  if (brokenSlots.length >= 2) {
+    for (let i = 0; i < Math.min(3, brokenSlots.length); i += 1) {
+      for (let j = i + 1; j < Math.min(3, brokenSlots.length); j += 1) {
+        const a = brokenSlots[i][0];
+        const b = brokenSlots[j][0];
+        if (a.subHid !== b.subHid) {
+          variants.push(makeVariant([a, b]));
+        }
+      }
+    }
+  }
+
+  return variants;
+}
+
 function buildCandidatesForComp(
   modeSlug: string,
   comp: ModeledComp,
@@ -192,6 +387,7 @@ function buildCandidatesForComp(
   strictInvestment: boolean,
   canUseMerc: boolean,
   excludedMercSet: ReadonlySet<number>,
+  guideSubPenalty = 0,
 ): CompCandidate[] {
   const heroGaps = comp.heroes.map((hero) =>
     evaluateHeroAgainstTarget(hero.hid, hero.target, roster),
@@ -225,6 +421,7 @@ function buildCandidatesForComp(
     let missingCount = 0;
     let underCount = 0;
     let belowMinViableCount = 0;
+    let belowMinViableSp = false;
     let totalPenalty = 0;
 
     comp.heroes.forEach((hero, idx) => {
@@ -234,7 +431,12 @@ function buildCandidatesForComp(
         missingCount += 1;
       } else if (gap.status === 'under') {
         underCount += 1;
-        if (gap.belowMinViable) belowMinViableCount += 1;
+        if (gap.belowMinViable) {
+          belowMinViableCount += 1;
+          if (comp.spHeroId !== null && hero.hid === comp.spHeroId) {
+            belowMinViableSp = true;
+          }
+        }
         totalPenalty += gap.penalty;
       }
     });
@@ -243,7 +445,7 @@ function buildCandidatesForComp(
       && !missingPet
       && (!strictInvestment || (underCount === 0 && !underPetLevel));
 
-    let score = 10_000 + perfScore + collectionFitBonus;
+    let score = 10_000 + perfScore + collectionFitBonus - guideSubPenalty;
     score -= missingCount * 2_400;
     if (missingPet) score -= 950;
 
@@ -253,7 +455,7 @@ function buildCandidatesForComp(
         score -= (missedPet18Breakpoint ? 800 : 420) + petLevelDeficit * 14;
       }
     } else {
-      score -= belowMinViableCount * 190 + underCount * 75 + Math.min(340, totalPenalty * 2.4);
+      score -= belowMinViableCount * 650 + (belowMinViableSp ? 200 : 0) + underCount * 75 + Math.min(340, totalPenalty * 2.4);
       if (underPetLevel) {
         score -= (missedPet18Breakpoint ? 220 : 60) + petLevelDeficit * 6;
       }
@@ -570,6 +772,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
 
   const isVariableMode = Boolean(mode.variable);
   const uniqueAcross = mode.uniqueAcross !== false;
+  const positionProfiles = buildHeroPositionProfiles(submissions, mode.slug);
 
   if (isVariableMode) {
     const desiredCount = Math.max(
@@ -599,25 +802,35 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       collectionCatalog,
       petById,
       collectionModel,
-    ).filter(
-      (comp) =>
-        !excludedCompKeySet.has(comp.compKey)
-        && !comp.heroes.some((h) => excludedHeroSet.has(h.hid)),
-    );
+    ).filter((comp) => !excludedCompKeySet.has(comp.compKey));
 
     const allCandidates = modeledComps.flatMap((comp) =>
-      buildCandidatesForComp(
-        mode.slug,
+      expandGuideSubVariants(
         comp,
         roster,
-        petRoster,
-        collections,
-        collectionCatalog,
+        excludedHeroSet,
         heroById,
-        strictInvestment,
-        canUseMerc,
-        excludedMercSet,
-      ),
+        investmentModel,
+        collectionModel,
+        collectionCatalog,
+        positionProfiles,
+      )
+        .filter((v) => !v.comp.heroes.some((h) => excludedHeroSet.has(h.hid)))
+        .flatMap((v) =>
+          buildCandidatesForComp(
+            mode.slug,
+            v.comp,
+            roster,
+            petRoster,
+            collections,
+            collectionCatalog,
+            heroById,
+            strictInvestment,
+            canUseMerc,
+            excludedMercSet,
+            v.subPenalty,
+          ),
+        ),
     );
 
     // Warm-start with the best complete submission that already has >= desiredCount disjoint teams,
@@ -713,25 +926,36 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         petById,
         collectionModel,
       );
-      const allowedComps = excludedHeroSet.size > 0
-        ? modeledComps.filter((c) => !c.heroes.some((h) => excludedHeroSet.has(h.hid)))
-        : modeledComps;
-      const filteredComps = allowedComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
-      const compsToUse = filteredComps.length > 0 ? filteredComps : allowedComps;
+      const filteredComps = modeledComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
+      const compsToUse = filteredComps.length > 0 ? filteredComps : modeledComps;
 
       const candidates = compsToUse.flatMap((comp) =>
-        buildCandidatesForComp(
-          mode.slug,
+        expandGuideSubVariants(
           comp,
           roster,
-          petRoster,
-          collections,
-          collectionCatalog,
+          excludedHeroSet,
           heroById,
-          strictInvestment,
-          canUseMerc,
-          excludedMercSet,
-        ),
+          investmentModel,
+          collectionModel,
+          collectionCatalog,
+          positionProfiles,
+        )
+          .filter((v) => !v.comp.heroes.some((h) => excludedHeroSet.has(h.hid)))
+          .flatMap((v) =>
+            buildCandidatesForComp(
+              mode.slug,
+              v.comp,
+              roster,
+              petRoster,
+              collections,
+              collectionCatalog,
+              heroById,
+              strictInvestment,
+              canUseMerc,
+              excludedMercSet,
+              v.subPenalty,
+            ),
+          ),
       );
       return pruneCandidates(candidates, MAX_CANDIDATES_PER_SLOT);
     });
@@ -873,9 +1097,40 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     teamHeroIds: readonly number[],
     missingHeroId: number,
     slotKey: string,
+    targetPos: number,
+    guideSubIds?: readonly number[],
   ): readonly SuggestedHeroSubstitute[] => {
     const coreOthers = new Set(teamHeroIds.filter((id) => id !== missingHeroId));
     if (coreOthers.size < 3) return [];
+
+    // Tier 0 (#1 priority): Author-tested per-hero substitutes directly from the guide.
+    if (guideSubIds && guideSubIds.length > 0) {
+      const fromGuide = guideSubIds
+        .filter((candidateId) => {
+          if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
+          if (excludedHeroSet.has(candidateId)) return false;
+          if (!roster[candidateId]) return false;
+          if (uniqueAcross && usedInLineup.has(candidateId)) return false;
+          return true;
+        })
+        .map((heroId, rank) => ({
+          heroId,
+          rank,
+          posBonus: positionTieBreakerBonus(heroId, targetPos, positionProfiles),
+        }))
+        .sort((a, b) => (a.rank * 30 - a.posBonus * 0.2) - (b.rank * 30 - b.posBonus * 0.2))
+        .slice(0, 3)
+        .map(({ heroId }) => {
+          const meta = heroById.get(heroId);
+          return {
+            heroId,
+            heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+            overlapCount: 5,
+            reason: 'Guide sub',
+          };
+        });
+      if (fromGuide.length > 0) return fromGuide;
+    }
 
     const scoreBySubHero = new Map<number, { score: number; bestOverlap: number }>();
     const scoreByDuoSubHero = new Map<number, { score: number; bestOverlap: number }>();
@@ -914,9 +1169,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       }
     }
 
-    // Tier 1: 4/4 or 3/4 core teammate overlap in this mode.
+    // Tier 1: 4/4 or 3/4 core teammate overlap in this mode (with gentle combat position tie-breaker).
     const fromCore = [...scoreBySubHero.entries()]
-      .sort((a, b) => b[1].bestOverlap - a[1].bestOverlap || b[1].score - a[1].score)
+      .sort((a, b) =>
+        b[1].bestOverlap - a[1].bestOverlap
+        || (b[1].score + positionTieBreakerBonus(b[0], targetPos, positionProfiles) * 0.1)
+          - (a[1].score + positionTieBreakerBonus(a[0], targetPos, positionProfiles) * 0.1),
+      )
       .slice(0, 2)
       .map(([heroId, info]) => {
         const meta = heroById.get(heroId);
@@ -1001,8 +1260,8 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         collectionSummary[assignment.status] += 1;
       }
 
-      const suggestedSubstitutes = (status === 'missing' || status === 'under')
-        ? inferSubstitutesForMissingHero(cand.heroIds, hero.hid, cand.slotKey)
+      const suggestedSubstitutes = (status === 'missing' || status === 'under' || (hero.substituteHeroIds && hero.substituteHeroIds.length > 0))
+        ? inferSubstitutesForMissingHero(cand.heroIds, hero.hid, cand.slotKey, hero.pos, hero.substituteHeroIds)
         : [];
 
       return {
@@ -1078,8 +1337,8 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             investmentTarget: hero.target,
             missingBreakpoints: isMerc ? [] : gap.missingMajorBreakpoints,
             belowMinViable: isMerc ? false : gap.belowMinViable,
-            suggestedSubstitutes: (status === 'missing' || status === 'under')
-              ? inferSubstitutesForMissingHero(alt.heroIds, hero.hid, cand.slotKey)
+            suggestedSubstitutes: (status === 'missing' || status === 'under' || (hero.substituteHeroIds && hero.substituteHeroIds.length > 0))
+              ? inferSubstitutesForMissingHero(alt.heroIds, hero.hid, cand.slotKey, hero.pos, hero.substituteHeroIds)
               : [],
             collectionAssignment: {
               slotKey: `alt:${cand.slotKey}:${heroIdx}`,

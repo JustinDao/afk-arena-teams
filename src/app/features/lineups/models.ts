@@ -96,6 +96,7 @@ export interface HeroPick {
   readonly ascension: AscensionRank | null;
   readonly merc: boolean;
   readonly collection: CollectionSnapshot | null;
+  readonly substituteHeroIds?: readonly number[];
 }
 
 export type CollectionNodeTier = 'elite' | 'legendary' | 'mythic';

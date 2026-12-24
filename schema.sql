@@ -332,6 +332,7 @@ create table formation_heroes (
   furniture     smallint check (furniture between 0 and 36),
   engraving     smallint check (engraving between 0 and 100),
   ascension     text check (ascension in ('epic', 'epic_plus', 'legendary', 'legendary_plus', 'mythic', 'mythic_plus', 'ascended', 'ascended_1', 'ascended_2', 'ascended_3', 'ascended_4', 'ascended_5')),
+  substitute_hero_ids int[] not null default '{}',
   primary key (formation_id, position),
   unique (formation_id, hero_id)
 );
