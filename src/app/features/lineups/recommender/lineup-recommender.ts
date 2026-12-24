@@ -421,6 +421,7 @@ function buildCandidatesForComp(
     let missingCount = 0;
     let underCount = 0;
     let belowMinViableCount = 0;
+    let severelyUnbuiltCount = 0;
     let belowMinViableSp = false;
     let totalPenalty = 0;
 
@@ -433,6 +434,15 @@ function buildCandidatesForComp(
         underCount += 1;
         if (gap.belowMinViable) {
           belowMinViableCount += 1;
+          const ownedAsc = roster[hero.hid]?.ascension;
+          if (
+            ownedAsc === 'epic'
+            || ownedAsc === 'epic_plus'
+            || ownedAsc === 'legendary'
+            || ownedAsc === 'legendary_plus'
+          ) {
+            severelyUnbuiltCount += 1;
+          }
           if (comp.spHeroId !== null && hero.hid === comp.spHeroId) {
             belowMinViableSp = true;
           }
@@ -455,7 +465,11 @@ function buildCandidatesForComp(
         score -= (missedPet18Breakpoint ? 800 : 420) + petLevelDeficit * 14;
       }
     } else {
-      score -= belowMinViableCount * 650 + (belowMinViableSp ? 200 : 0) + underCount * 75 + Math.min(340, totalPenalty * 2.4);
+      score -= belowMinViableCount * 650
+        + severelyUnbuiltCount * 1_200
+        + (belowMinViableSp ? 200 : 0)
+        + underCount * 75
+        + Math.min(340, totalPenalty * 2.4);
       if (underPetLevel) {
         score -= (missedPet18Breakpoint ? 220 : 60) + petLevelDeficit * 6;
       }

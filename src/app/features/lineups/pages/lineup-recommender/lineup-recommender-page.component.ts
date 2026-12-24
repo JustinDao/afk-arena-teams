@@ -1116,42 +1116,58 @@ export class LineupRecommenderPageComponent {
     const targetName = assignment.target?.name ?? 'Collection';
     const targetLvl = assignment.targetLevel ? `Lv.${assignment.targetLevel}` : '';
     const inferredNote = slot.collectionSource === 'sub'
-      ? ` (inferred from ${slot.collectionSourceDetail ?? 'replaced hero'} — not listed in guide)`
+      ? `inferred from ${slot.collectionSourceDetail ?? 'replaced hero'}`
       : slot.collectionSource === 'class'
-        ? ` (inferred from ${slot.collectionSourceDetail ?? 'similar heroes'} — not listed in guide)`
+        ? `inferred from ${slot.collectionSourceDetail ?? 'similar heroes'}`
         : slot.collectionSource === 'mode'
-          ? ' (mode consensus)'
+          ? 'mode consensus'
           : slot.collectionSource === 'global'
-            ? ' (global consensus)'
+            ? 'global consensus'
             : '';
+
+    const rec = assignment.target?.recommendation;
+    const rawTargetStats = [
+      ...(assignment.target?.nodes ?? [])
+        .filter((n) => n.stat !== 'skill_level')
+        .map((n) => n.stat),
+      ...(rec?.attackStats ?? []),
+      ...(rec?.defenseStats ?? []),
+    ];
+    const targetDesired = [...new Set(rawTargetStats.map((s) => collectionNodeLabel(s)))];
+    const targetStatsSuffix = targetDesired.length > 0 ? ` (${targetDesired.join(' / ')})` : '';
+    const targetLine = `Target: ${targetName}${targetLvl ? ` ${targetLvl}` : ''}${targetStatsSuffix}${inferredNote ? ` · ${inferredNote}` : ''}`;
+
     if (assignment.assigned) {
       const owned = assignment.assigned;
       const ownedLvl = assignment.assignedLevel ? `Lv.${assignment.assignedLevel}` : '';
       const statsText = this.formatOwnedNodes(owned);
-      const targetDesired = [...new Set(
-        (assignment.target?.nodes ?? [])
-          .filter((n) => n.stat !== 'skill_level')
-          .map((n) => collectionNodeLabel(n.stat)),
-      )];
-      const closeReasons: string[] = [];
+      const prefix = assignment.status === 'exact'
+        ? 'Equip:'
+        : assignment.status === 'close'
+          ? 'Closest owned:'
+          : 'Fallback (same class):';
+      const lines = [
+        `${prefix} ${owned.name}${ownedLvl ? ` (${ownedLvl})` : ''}`,
+      ];
+      if (statsText) {
+        lines.push(`Stats: ${statsText}`);
+      }
+      lines.push(targetLine);
       if (assignment.status === 'close') {
+        const closeReasons: string[] = [];
         if (assignment.targetLevel && (assignment.assignedLevel ?? 0) < assignment.targetLevel) {
           closeReasons.push(`needs Lv.${assignment.targetLevel}`);
         }
         if (targetDesired.length > 0 && assignment.matchedStats.length === 0) {
-          closeReasons.push(`target wants ${targetDesired.join(' / ')}`);
+          closeReasons.push(`wants ${targetDesired.join(' / ')}`);
+        }
+        if (closeReasons.length > 0) {
+          lines.push(`Why Close: ${closeReasons.join(', ')}`);
         }
       }
-      const closeWhy = closeReasons.length > 0 ? ` — ${closeReasons.join(', ')}` : '';
-      const prefix = assignment.status === 'exact'
-        ? 'Equip your'
-        : assignment.status === 'close'
-          ? 'Closest owned match:'
-          : 'Fallback same-class owned:';
-      const targetStatsSuffix = targetDesired.length > 0 ? ` (${targetDesired.join(' / ')})` : '';
-      return `${prefix} ${owned.name} (${ownedLvl}${statsText ? `, ${statsText}` : ''})${closeWhy}. Target: ${targetName} ${targetLvl}${targetStatsSuffix}${inferredNote}`.trim();
+      return lines.join('\n');
     }
-    return `Missing collection: target ${targetName} ${targetLvl}${inferredNote}`.trim();
+    return `Missing collection\n${targetLine}`;
   }
 
   assignedCollectionLabel(assignment: CollectionAssignmentResult): string {
