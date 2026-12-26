@@ -846,8 +846,8 @@ def assemble_ts_compact_7_teams(img):
                 x_right = cx + round(41 * sx)
                 if sub_y + sub_w > H:
                     continue
-                check_y0 = max(sub_y + round(4 * sy), ry + hw + round(4 * sy)) if row_idx_s == 0 else sub_y + round(6 * sy)
-                check_y1 = sub_y + sub_w - round(4 * sy)
+                check_y0 = max(sub_y + round(4 * sy), ry + hw + round(8 * sy)) if row_idx_s == 0 else sub_y + round(6 * sy)
+                check_y1 = sub_y + sub_w - round(2 * sy) if row_idx_s == 0 else sub_y + sub_w - round(4 * sy)
                 if check_y1 <= check_y0:
                     continue
 
@@ -5485,44 +5485,83 @@ def _extract_mcwhare_right_notes(img, solved_teams, matcher, type_tensors, hero_
             team["notes"] = "\n".join(bullets)
 
 
+_PET_NOTE_ALIASES = {
+    "nightfall-pegasus": ("pegasus", "pony"),
+    "count-snickerfang": ("rabbit", "bunny", "snickerfang"),
+    "blazefang": ("cerberus", "blazefang", "blaze"),
+    "twinlum-spirit": ("sheep", "lamb", "twinlum"),
+    "flutterplume-owl": ("owl", "flutterplume"),
+    "pandy-dumpty": ("panda", "pandy"),
+    "slumber-seal": ("seal",),
+    "trickery-chest": ("chest", "mimic", "trickery"),
+    "treatspector": ("treatspector", "treat"),
+    "winged-lion": ("lion",),
+    "regal-frostwing": ("frostwing", "phoenix", "griffin"),
+}
+_PET_NOTE_VALID_LEVELS = (18, 21, 24, 27, 30, 33, 36)
+_PET_NOTE_LVL_PAT = re.compile(
+    r"(?:(?:[li]vl?\.?|level)\s*(\d{2})(?:\s*[/\-]\s*(\d{2}))?|\b(needs?|requires?|minimum|min\.?|at\s+least|works?\s+at)\s+(?:a\s+(?:decent\s+)?)?(?:[li]vl?\.?\s*)?(\d{2})(?:\s*[/\-]\s*(\d{2}))?|\((\d{2})\s*[/\-]\s*(\d{2})\))",
+    re.IGNORECASE,
+)
+
+
+def extract_pet_level_requirement_from_notes(notes, pet_slug="", pet_name=""):
+    """Extract an explicit pet level requirement from formation notes for a specific pet.
+
+    Returns an int in (18, 21, 24, 27, 30, 33, 36) or None.
+    Matches hard requirement phrasing ('needs', 'requires', 'minimum', 'at least')
+    as well as explicit functional breakpoints ('works at 21', 'works at 18-21').
+    """
+    if not notes:
+        return None
+    pslug = (pet_slug or "").strip().lower()
+    aliases = _PET_NOTE_ALIASES.get(pslug)
+    if not aliases:
+        pname = (pet_name or "").strip().lower()
+        aliases = (pname,) if pname else ()
+    if not aliases:
+        return None
+
+    best_req = None
+    for line in notes.splitlines():
+        low = line.lower()
+        if not any(a and re.search(rf"\b{re.escape(a)}\b", low) for a in aliases):
+            continue
+        is_hard = any(kw in low for kw in ("require", "needs", "need ", "minimum", "min ", "at least"))
+        is_works = bool(re.search(r"\bworks?\s+(?:fine\s+)?at\b", low))
+        if not (is_hard or is_works):
+            continue
+        # Trim optional/upgrade trailing clauses ('> Lvl30 gets -1s', 'and ideally Lv.30', 'but optimal at 27')
+        # unless the 'but' clause is specifically about 'big improvement at lvl 21' after 'works at 18'.
+        req_clause = re.split(r"(?:\s*>\s*|\b(?:and\s+)?ideally\b|\bbut\b(?!.*improvement)|\bstrongest\b|\boptimal\b)", line, maxsplit=1, flags=re.IGNORECASE)[0]
+        matches = list(_PET_NOTE_LVL_PAT.finditer(req_clause))
+        if not matches:
+            matches = list(_PET_NOTE_LVL_PAT.finditer(line))
+        for m in matches:
+            nums = [int(g) for g in m.groups() if g and g.isdigit()]
+            valid = [n for n in nums if n in _PET_NOTE_VALID_LEVELS]
+            if not valid:
+                continue
+            lvl = max(valid)
+            if best_req is None or lvl > best_req:
+                best_req = lvl
+    return best_req
+
+
 def _apply_pet_level_requirements_from_notes(solved_teams):
     """Bump pet.level when a team's notes state a higher minimum level for that exact pet."""
     if not solved_teams:
         return
-    pet_aliases = {
-        "nightfall-pegasus": ("pegasus", "pony"),
-        "count-snickerfang": ("rabbit", "bunny", "snickerfang"),
-        "blazefang": ("cerberus", "blazefang"),
-        "twinlum-spirit": ("sheep", "lamb", "twinlum"),
-        "flutterplume-owl": ("owl", "flutterplume"),
-        "pandy-dumpty": ("panda", "pandy"),
-        "slumber-seal": ("seal",),
-        "trickery-chest": ("chest", "mimic", "trickery"),
-        "treatspector": ("treatspector", "treat"),
-        "winged-lion": ("lion",),
-    }
-    pat_lvl = re.compile(r"(?:lvl?|level)\s*(\d{2})(?:\s*/\s*(\d{2}))?", re.IGNORECASE)
     for t in solved_teams:
         notes = t.get("notes") or ""
         pet = t.get("pet")
         if not notes or not isinstance(pet, dict):
             continue
-        pslug = pet.get("slug") or ""
-        aliases = pet_aliases.get(pslug, ((pet.get("name") or "").lower(),))
-        best_req = None
-        for line in notes.splitlines():
-            low = line.lower()
-            if not any(a and a in low for a in aliases):
-                continue
-            if not any(kw in low for kw in ("require", "needs", "need ", "minimum", "min ", "at least")):
-                continue
-            m = pat_lvl.search(line)
-            if not m:
-                continue
-            lvl1 = int(m.group(1))
-            if lvl1 in (21, 24, 27, 30, 33, 36):
-                if best_req is None or lvl1 > best_req:
-                    best_req = lvl1
+        best_req = extract_pet_level_requirement_from_notes(
+            notes,
+            pet_slug=pet.get("slug") or "",
+            pet_name=pet.get("name") or "",
+        )
         cur = pet.get("level")
         if best_req is not None and (cur is None or cur < best_req):
             pet["level"] = best_req

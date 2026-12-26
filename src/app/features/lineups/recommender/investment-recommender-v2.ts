@@ -955,6 +955,51 @@ export function computeInvestmentRecommendationsV2(
   }
 
   // ---- 2. PET RECOMMENDATIONS V2 ----
+  // Pass 1: build a data-driven pet level consensus model from explicit pet_level observations
+  // across ALL submissions (byMode -> byGlobal), down-weighting screenshot-OCR'd owned levels
+  // (non-breakpoint values like 19/22/28 or whale levels > 30) so they don't override real
+  // breakpoint requirements like 18/21/24/27.
+  const isScreenshotOwnedPetLevel = (lvl: number): boolean => lvl > 30 || lvl % 3 !== 0;
+
+  const petModeLevelSamples = new Map<string, WeightedSample[]>();
+  const petGlobalLevelSamples = new Map<number, WeightedSample[]>();
+
+  const pushPetSample = <K>(map: Map<K, WeightedSample[]>, key: K, value: number, weight: number): void => {
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push({ value, weight });
+  };
+
+  for (const sub of submissions) {
+    const recency = Math.pow(0.5, Math.max(0, sub.days) / 30);
+    const subW = recency * (1 + Math.log1p(Math.max(0, sub.up)) * 0.25);
+    for (const form of sub.forms) {
+      if (form.petId === null || form.petLevel === null) continue;
+      const lvl = form.petLevel;
+      const reliability = isScreenshotOwnedPetLevel(lvl) ? 0.25 : 1.0;
+      const w = subW * reliability;
+      pushPetSample(petModeLevelSamples, `${sub.mode}|${form.petId}`, lvl, w);
+      pushPetSample(petGlobalLevelSamples, form.petId, lvl, w);
+    }
+  }
+
+  const inferPetLevel = (modeSlug: string, petId: number): number => {
+    const modeSamples = petModeLevelSamples.get(`${modeSlug}|${petId}`);
+    if (modeSamples && modeSamples.length >= 2) {
+      const q = weightedQuantile(modeSamples, 0.6);
+      if (q !== null) return snapToBreakpoint(q, PET_BREAKPOINTS);
+    }
+    const globalSamples = petGlobalLevelSamples.get(petId);
+    if (globalSamples && globalSamples.length > 0) {
+      const q = weightedQuantile(globalSamples, 0.6);
+      if (q !== null) return snapToBreakpoint(q, PET_BREAKPOINTS);
+    }
+    return 18;
+  };
+
   interface PetStepObs {
     readonly reqLevel: number;
     readonly weight: number;
@@ -983,12 +1028,20 @@ export function computeInvestmentRecommendationsV2(
     if (!petMeta || petMeta.kind === 'basic') continue;
 
     const ownedPet = petRoster[pid];
-    const reqLevel = row.formation.petLevel ?? 18;
+    const hasExplicitLevel = row.formation.petLevel !== null;
+    const rawReqLevel = hasExplicitLevel ? row.formation.petLevel! : inferPetLevel(row.modeSlug, pid);
+    const reqLevel = hasExplicitLevel && isScreenshotOwnedPetLevel(rawReqLevel)
+      ? Math.min(27, snapToBreakpoint(rawReqLevel, PET_BREAKPOINTS))
+      : rawReqLevel;
     if (ownedPet && ownedPet.level >= reqLevel) continue;
 
     const crossing18 = !ownedPet || (ownedPet.level < 18 && reqLevel >= 18);
     const priorityBoost = crossing18 ? 1.35 : 0.75;
-    const boostedWeight = row.weight * priorityBoost;
+    const obsConfidence = hasExplicitLevel
+      ? (isScreenshotOwnedPetLevel(rawReqLevel) ? 0.35 : 1.0)
+      : 0.7;
+    const boostedWeight = row.weight * priorityBoost * obsConfidence;
+    const levelWeight = row.weight * obsConfidence;
 
     let acc = petAccMap.get(pid);
     if (!acc) {
@@ -1004,8 +1057,8 @@ export function computeInvestmentRecommendationsV2(
       };
       petAccMap.set(pid, acc);
     }
-    acc.levels.push({ value: reqLevel, weight: row.weight });
-    acc.observations.push({ reqLevel, weight: row.weight, boostedWeight, modeSlug: row.modeSlug, row, crossing18 });
+    acc.levels.push({ value: reqLevel, weight: levelWeight });
+    acc.observations.push({ reqLevel, weight: levelWeight, boostedWeight, modeSlug: row.modeSlug, row, crossing18 });
     acc.pts += boostedWeight;
     acc.completeCount += 1;
     acc.byMode[row.modeSlug] = (acc.byMode[row.modeSlug] ?? 0) + 1;

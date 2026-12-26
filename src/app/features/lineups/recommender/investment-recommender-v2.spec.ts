@@ -281,6 +281,70 @@ describe('investment-recommender-v2 cost model', () => {
     expect(steps21[0].targetLevel).toBe(27);
   });
 
+  it('imputes null pet levels from mode consensus and down-weights whale screenshot levels (>30)', () => {
+    const hero = makeHero(1, 'HeroA');
+    const pony = { id: 6027, name: 'Nightfall Pegasus', kind: 'awakened' as const };
+    const sheep = { id: 6029, name: 'Twinlum Spirit', kind: 'awakened' as const };
+    const makeSub = (id: number, pet: typeof pony, petLevel: number | null, days = 2): Submission => ({
+      id,
+      mode: 'nightmare-corridor',
+      target: 'Boss Cycle',
+      by: 'tester',
+      notes: '',
+      heroLevel: null,
+      days,
+      up: 20,
+      result: {},
+      forms: [
+        {
+          key: 'B1',
+          label: 'B1',
+          beast: pet.name,
+          petId: pet.id,
+          petLevel,
+          timeSeconds: null,
+          heroes: [makePick(1, 0, 30, 9, 60)],
+        },
+      ],
+    });
+
+    // Pony has 2 explicit Lv.27 observations + 4 recent null-level guides (should impute to Lv.27).
+    // Sheep has 3 explicit Lv.21 observations + 1 old whale Lv.36 screenshot (should stay Lv.21, not jump to Lv.36).
+    const submissions = [
+      makeSub(1, pony, 27, 10),
+      makeSub(2, pony, 27, 12),
+      makeSub(3, pony, null, 1),
+      makeSub(4, pony, null, 2),
+      makeSub(5, pony, null, 3),
+      makeSub(6, pony, null, 4),
+      makeSub(7, sheep, 21, 5),
+      makeSub(8, sheep, 21, 6),
+      makeSub(9, sheep, 21, 7),
+      makeSub(10, sheep, 36, 15),
+    ];
+    const roster = { 1: { ascension: 'ascended_1' as const, inv: '309e60', si: 30, furn: 9, eng: 60 } };
+
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode],
+      submissions,
+      roster,
+      petRoster: { [pony.id]: { level: 18 }, [sheep.id]: { level: 18 } },
+      collections: [],
+      collectionCatalog: [],
+      heroes: [hero],
+      pets: [pony, sheep],
+    });
+
+    const ponyRec = res.pets.find((p) => p.petId === pony.id);
+    const sheepSteps = res.pets.filter((p) => p.petId === sheep.id);
+    expect(ponyRec).toBeDefined();
+    expect(ponyRec!.targetLevel).toBe(27);
+    expect(ponyRec!.completeCount).toBe(6); // 2 explicit + 4 imputed null guides
+    expect(sheepSteps.length).toBe(1);
+    expect(sheepSteps[0].targetLevel).toBe(21);
+  });
+
   it('uses data-driven stepped progression for heroes (recommends observed 309e60 before 409e60)', () => {
     const hero = makeHero(1, 'HeroStep');
     const makeSub = (id: number, si: number, furn: number, eng: number): Submission => ({
