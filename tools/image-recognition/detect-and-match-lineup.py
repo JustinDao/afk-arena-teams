@@ -134,10 +134,10 @@ def _extract_below_icon_engraving(img, hbox, glyphs, en_tier=0):
     x, y, w, bh = hbox
     if w <= 0 or bh <= 0:
         return None
-    ty0 = max(0, int(y + 1.15 * bh))
+    ty0 = max(0, int(y + 1.02 * bh))
     ty1 = min(img.shape[0], int(y + 1.54 * bh))
-    tx0 = max(0, int(x - 0.15 * w))
-    tx1 = min(img.shape[1], int(x + 1.15 * w))
+    tx0 = max(0, int(x - 0.30 * w))
+    tx1 = min(img.shape[1], int(x + 1.30 * w))
     if ty1 <= ty0 or tx1 <= tx0:
         return None
 
@@ -204,13 +204,8 @@ def _extract_below_icon_engraving(img, hbox, glyphs, en_tier=0):
     if c0 != "E" or s0 < 0.55:
         return None
     digits = [k for k in glyphs if k.isdigit()]
-    if en_tier >= 80:
-        tens_allowed = [d for d in digits if d in ("8", "9")]
-    elif en_tier >= 60:
-        tens_allowed = [d for d in digits if d in ("6", "7")]
-    else:
-        tens_allowed = [d for d in digits if d in ("3", "4", "5")]
-    c1, s1 = _match_ch(line1[1][2], tens_allowed or digits)
+    tens_all = [d for d in digits if d in ("3", "4", "5", "6", "7", "8", "9")] or digits
+    c1, s1 = _match_ch(line1[1][2], tens_all)
     c2, s2 = _match_ch(line1[2][2], digits)
     if c1 is None or c2 is None or s1 < 0.50 or s2 < 0.50:
         return None
@@ -249,7 +244,7 @@ def detect_hero_investment(img, hbox):
     for cand in candidate_boxes:
         cx0, cy0, cw, cbh = cand
         y0 = max(0, int(cy0 + 0.58 * cbh))
-        y1 = min(img_h, int(cy0 + 1.28 * cbh))
+        y1 = min(img_h, int(cy0 + 1.40 * cbh))
         x0 = max(0, int(cx0 - 0.18 * cw))
         x1 = min(img_w, int(cx0 + 1.18 * cw))
         if y1 <= y0 or x1 <= x0:
@@ -4465,16 +4460,20 @@ def assemble_rakudayyy_ts_rows(img, model):
     sy = H / 6000.0
 
     # 1. Color-agnostic horizontal band divider detection
-    x_lo, x_hi = int(0.05 * W), int(0.95 * W)
+    # Restrict to the middle/right span (0.35..0.85 W) so tall left-column sub stacks never break the line,
+    # and take a 3px vertical max to tolerate subtle 1px anti-aliasing / lower-contrast Blizzard dividers.
+    x_lo, x_hi = int(0.35 * W), int(0.85 * W)
     bg_local = 0.5 * (
         img[:-20, x_lo:x_hi].astype(np.float32) + img[20:, x_lo:x_hi].astype(np.float32)
     )
     center = img[10:-10, x_lo:x_hi].astype(np.float32)
-    line_frac = (np.abs(center - bg_local).max(axis=2) > 55.0).mean(axis=1)
-    div_ys = np.where(line_frac > 0.70)[0] + 10
+    diff = np.abs(center - bg_local).max(axis=2)
+    diff3 = np.maximum(diff[:-2], np.maximum(diff[1:-1], diff[2:]))
+    line_frac = (diff3 > 32.0).mean(axis=1)
+    div_ys = np.where(line_frac > 0.70)[0] + 11
     divs = []
     if len(div_ys) > 0:
-        for grp in np.split(div_ys, np.where(np.diff(div_ys) > 8)[0] + 1):
+        for grp in np.split(div_ys, np.where(np.diff(div_ys) > 12)[0] + 1):
             m = int(grp.mean())
             if m > 0.08 * H:
                 divs.append(m)
