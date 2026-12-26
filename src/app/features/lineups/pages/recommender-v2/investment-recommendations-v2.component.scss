@@ -16,12 +16,14 @@
   border-bottom: 1px solid var(--app-line);
 }
 
+.sub-tabs a,
 .sub-tabs button {
   border-bottom: 3px solid transparent;
   border-radius: 0;
   color: var(--app-muted);
 }
 
+.sub-tabs a[aria-selected='true'],
 .sub-tabs button[aria-selected='true'] {
   border-bottom-color: var(--app-primary);
   color: var(--app-ink);

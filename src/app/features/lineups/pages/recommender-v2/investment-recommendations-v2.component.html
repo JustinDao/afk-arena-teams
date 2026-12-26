@@ -56,27 +56,27 @@
   </div>
 
   <nav class="sub-tabs" role="tablist" aria-label="Recommendation type">
-    <button
+    <a
       mat-button
-      type="button"
       role="tab"
+      [routerLink]="['/recommendations/investments', 'heroes']"
+      queryParamsHandling="preserve"
       [attr.aria-selected]="activeTab() === 'heroes'"
-      (click)="selectTab('heroes')"
-    >Heroes</button>
-    <button
+    >Heroes</a>
+    <a
       mat-button
-      type="button"
       role="tab"
+      [routerLink]="['/recommendations/investments', 'collections']"
+      queryParamsHandling="preserve"
       [attr.aria-selected]="activeTab() === 'collections'"
-      (click)="selectTab('collections')"
-    >Collections</button>
-    <button
+    >Collections</a>
+    <a
       mat-button
-      type="button"
       role="tab"
+      [routerLink]="['/recommendations/investments', 'pets']"
+      queryParamsHandling="preserve"
       [attr.aria-selected]="activeTab() === 'pets'"
-      (click)="selectTab('pets')"
-    >Pets</button>
+    >Pets</a>
   </nav>
 
   @if (loading()) {

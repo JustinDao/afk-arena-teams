@@ -1,7 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
 import { AppTooltipDirective } from '../../../../shared/directives/app-tooltip.directive';
@@ -81,15 +82,28 @@ const COLLECTION_CLASSES: readonly CollectionCatalogItem['class'][] = [
 export class InvestmentRecommendationsV2Component {
   readonly store = inject(LineupsStore);
   readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly paramMap = toSignal(this.route.paramMap, { initialValue: this.route.snapshot.paramMap });
   readonly categories = RECOMMENDATION_CATEGORIES;
   readonly si40Strategies = SI40_STRATEGY_OPTIONS;
   readonly countLabel = countLabel;
 
   readonly selectedModes = signal<readonly string[]>([]);
-  readonly activeTab = signal<V2InvestmentTab>('heroes');
+  readonly activeTab = computed((): V2InvestmentTab => {
+    const raw = this.paramMap().get('tab');
+    return raw === 'collections' || raw === 'pets' ? raw : 'heroes';
+  });
   readonly si40StrategyOverride = signal<Si40Strategy | null>(loadSi40Strategy());
   readonly excludeOwnedCollections = signal(false);
   readonly expandedRowKey = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      this.activeTab();
+      this.expandedRowKey.set(null);
+    });
+  }
 
   readonly investmentModes = computed(() =>
     this.store.modes().filter((m) => INVESTMENT_MODE_SLUGS.has(m.slug)),
@@ -192,8 +206,8 @@ export class InvestmentRecommendationsV2Component {
   }
 
   selectTab(tab: V2InvestmentTab): void {
-    this.activeTab.set(tab);
     this.expandedRowKey.set(null);
+    void this.router.navigate(['/recommendations/investments', tab], { queryParamsHandling: 'preserve' });
   }
 
   toggleExpand(key: string): void {

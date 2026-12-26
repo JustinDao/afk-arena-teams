@@ -28,6 +28,15 @@ export const MODE_SLUGS_BY_PATH: Readonly<Record<string, string>> = {
   'abyssal-expedition': 'abyssal-expedition',
 };
 
+const INVESTMENT_TABS = new Set(['heroes', 'collections', 'pets']);
+const matchInvestmentTab = (_route: unknown, segments: readonly { path: string }[]) =>
+  segments.length === 2 && segments[0]?.path === 'investments' && INVESTMENT_TABS.has(segments[1]?.path ?? '');
+
+const investmentRecommendationsV2 = () =>
+  import('./features/lineups/pages/recommender-v2/investment-recommendations-v2.component').then(
+    (m) => m.InvestmentRecommendationsV2Component,
+  );
+
 const lineupsPage = () => import('./features/lineups/pages/lineups-page.component').then((m) => m.LineupsPageComponent);
 
 export const APP_ROUTES: Routes = [
@@ -100,23 +109,32 @@ export const APP_ROUTES: Routes = [
       ),
   },
   {
+    path: 'investments',
+    pathMatch: 'full',
+    redirectTo: 'recommendations/investments/heroes',
+  },
+  {
+    path: 'investments/:tab',
+    redirectTo: 'recommendations/investments/:tab',
+  },
+  {
     path: 'recommendations',
     loadComponent: () =>
       import('./features/lineups/pages/recommender-v2/recommender-v2-page.component').then(
         (m) => m.RecommenderV2PageComponent,
       ),
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'investments' },
-      { path: 'heroes', pathMatch: 'full', redirectTo: 'investments' },
-      { path: 'collections', pathMatch: 'full', redirectTo: 'investments' },
-      { path: 'pets', pathMatch: 'full', redirectTo: 'investments' },
+      { path: '', pathMatch: 'full', redirectTo: 'investments/heroes' },
+      { path: 'heroes', pathMatch: 'full', redirectTo: 'investments/heroes' },
+      { path: 'collections', pathMatch: 'full', redirectTo: 'investments/collections' },
+      { path: 'pets', pathMatch: 'full', redirectTo: 'investments/pets' },
+      { path: 'investments', pathMatch: 'full', redirectTo: 'investments/heroes' },
       {
-        path: 'investments',
-        loadComponent: () =>
-          import('./features/lineups/pages/recommender-v2/investment-recommendations-v2.component').then(
-            (m) => m.InvestmentRecommendationsV2Component,
-          ),
+        path: 'investments/:tab',
+        canMatch: [matchInvestmentTab],
+        loadComponent: investmentRecommendationsV2,
       },
+      { path: 'investments/:tab', redirectTo: 'investments/heroes' },
       {
         path: 'lineups',
         pathMatch: 'full',
