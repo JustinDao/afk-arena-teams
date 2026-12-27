@@ -1407,37 +1407,51 @@ def assemble_multi_column_nc_grid(img, norm_boxes=None):
     hw = round(140 * sx)
     cw = round(108 * sx)
     c_off_x = round(16 * sx)
-    c_off_y = round(167 * sy)
+    c_off_y = round(167 * sx)
     col_sets = [
         (0, "Set 1 — Dolphin Account", [152, 328, 504, 682, 861], 1045),
         (1, "Set 2 — Kraken Account", [1398, 1576, 1752, 1938, 2110], 2291),
         (2, "Set 3 — F2P Account", [2648, 2834, 3022, 3206, 3396], 3587),
     ]
-    # Refine row_ys per image using vertical portrait-edge contrast across hero columns
-    base_row_ys = (1601, 2291, 3021, 3713, 4440, 5168)
+    # Detect all 6 hero rows directly via hero + collection paired band contrast.
+    # Taller images (e.g. 3888x6345 with multi-line notes) vary inter-row pitch
+    # rather than scaling fixed header/icon heights linearly with H.
     sample_xs = [x for _, _, hxs, _ in col_sets for x in hxs[:4]]
     strip = np.concatenate(
         [img[:, round((x + 10) * sx):round((x + 130) * sx)] for x in sample_xs],
         axis=1,
     )
     row_std = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY).astype(np.float32).std(axis=1)
-    pad_in = max(4, round(10 * sy))
-    above_hi = max(2, round(4 * sy))
-    above_lo = max(10, round(40 * sy))
-    search_r = round(150 * sy)
-    row_ys = []
-    for base_y in base_row_ys:
-        est = round(base_y * sy)
-        win_start = max(0, est - search_r)
-        win_end = min(H - hw - 1, est + search_r)
-        best_y, best_s = est, 0.0
-        for y in range(win_start, win_end):
-            inside = row_std[y + pad_in : y + hw - pad_in].mean()
-            above = row_std[max(0, y - above_lo) : max(1, y - above_hi)].mean()
-            s = float(inside - 1.5 * above)
-            if s > best_s:
-                best_s, best_y = s, y
-        row_ys.append(best_y)
+    pad_h = max(4, round(10 * sx))
+    pad_c = max(3, round(8 * sx))
+    above_hi = max(2, round(6 * sx))
+    above_lo = max(10, round(55 * sx))
+    gap_pad = max(2, round(4 * sx))
+    y_min = round(1300 * sx)
+    y_max = H - c_off_y - cw - max(4, round(10 * sx))
+    scores = np.zeros(H, dtype=np.float32)
+    for y in range(max(above_lo, y_min), max(above_lo, y_max)):
+        hero_in = row_std[y + pad_h : y + hw - pad_h].mean()
+        coll_in = row_std[y + c_off_y + pad_c : y + c_off_y + cw - pad_c].mean()
+        above = row_std[y - above_lo : y - above_hi].mean()
+        mid_gap = row_std[y + hw + gap_pad : y + c_off_y - gap_pad].mean()
+        scores[y] = float(hero_in + 0.7 * coll_in - 1.8 * above - 0.8 * mid_gap)
+    min_sep = round(550 * sx)
+    peaks = []
+    for y in np.argsort(scores)[::-1]:
+        if scores[y] <= 0:
+            break
+        yi = int(y)
+        if all(abs(yi - py) >= min_sep for py in peaks):
+            peaks.append(yi)
+            if len(peaks) == 6:
+                break
+    peaks.sort()
+    if len(peaks) == 6:
+        row_ys = peaks
+    else:
+        base_row_ys = (1601, 2291, 3021, 3713, 4440, 5168)
+        row_ys = [round(by * sy) for by in base_row_ys]
     det_boxes = [b for b, _ in (norm_boxes or [])]
     teams = []
     for set_idx, set_label, raw_hxs, raw_px in col_sets:
@@ -5839,7 +5853,7 @@ def _get_ocr_engine():
 
 
 def _detect_pet_level(img, pet_box):
-    """Read an optional numeric pet level badge (1..36) directly beneath a pet icon."""
+    """Read an optional numeric pet level badge (1..60) directly beneath a pet icon."""
     if img is None or not pet_box or len(pet_box) != 4:
         return None
     ocr = _get_ocr_engine()
@@ -5864,7 +5878,7 @@ def _detect_pet_level(img, pet_box):
         if re.fullmatch(r"(?:lv\.?\s*)?(\d{1,2})", s, flags=re.IGNORECASE):
             m = re.search(r"(\d{1,2})", s)
             val = int(m.group(1))
-            if 1 <= val <= 36 and float(score) >= 0.70:
+            if 1 <= val <= 60 and float(score) >= 0.70:
                 return val
     return None
 
@@ -6527,6 +6541,13 @@ def _extract_guide_results_and_target_hints(img, solved_teams):
     if is_multi_nc:
         # Groody multi-column CR/NC guides show "Damage: 48b" or "Time: 13.6s"
         # inside the notes box footer directly below each team's hero + pet row.
+        set_row_ys = {}
+        for t in solved_teams:
+            hbs = [h["bbox"] for h in t.get("heroes", []) if h.get("bbox") and len(h["bbox"]) == 4]
+            if hbs:
+                set_row_ys.setdefault(t.get("set_index", 0), []).append(float(np.median([b[1] for b in hbs])))
+        for k in set_row_ys:
+            set_row_ys[k] = sorted(set(set_row_ys[k]))
         for t in solved_teams:
             hbs = [h["bbox"] for h in t.get("heroes", []) if h.get("bbox") and len(h["bbox"]) == 4]
             if not hbs:
@@ -6539,7 +6560,11 @@ def _extract_guide_results_and_target_hints(img, solved_teams):
             x0 = max(0, round(hx0) - 30)
             x1 = min(W, round(right_x) + 40)
             y0 = max(0, round(hy + hw * 2.80))
-            y1 = min(H, round(hy + hw * 5.30))
+            next_ys = [ry for ry in set_row_ys.get(t.get("set_index", 0), []) if ry > hy + hw]
+            if next_ys:
+                y1 = min(H, round(next_ys[0] - hw * 0.45))
+            else:
+                y1 = min(H, round(hy + hw * 6.50))
             if x1 <= x0 + 20 or y1 <= y0 + 20:
                 continue
             try:
