@@ -1236,7 +1236,11 @@ export function computeInvestmentRecommendationsV2(
     desiredStats: readonly string[],
   ): number => desiredStats.reduce((sum, st) => sum + (counts.get(st) ?? 0), 0);
 
-  // Pass 1: learn consensus mythic stat builds across ALL submissions for imputation.
+  // Pass 1: learn consensus mythic stat builds across ALL submissions for imputation,
+  // scoped by mode first ((mode, hero, col, lvl) -> (mode, col, lvl)) before falling back
+  // globally so TS-heavy stat coverage (HP/Erosion) does not overwrite NC/CR F.ATK/CDA builds.
+  const modeHeroColBuildVotes = new Map<string, Map<string, number>>();
+  const modeColLevelBuildVotes = new Map<string, Map<string, number>>();
   const heroColBuildVotes = new Map<string, Map<string, number>>();
   const colLevelBuildVotes = new Map<string, Map<string, number>>();
 
@@ -1266,6 +1270,8 @@ export function computeInvestmentRecommendationsV2(
         const stats = normalizeStatBuild(desiredStatsFromSnapshot(pick.collection));
         if (stats.length === 0) continue;
         const statsKey = stats.join(',');
+        recordStatVote(modeHeroColBuildVotes, `${sub.mode}|${pick.hid}|${cid}|${lvl}`, statsKey, w);
+        recordStatVote(modeColLevelBuildVotes, `${sub.mode}|${cid}|${lvl}`, statsKey, w);
         recordStatVote(heroColBuildVotes, `${pick.hid}|${cid}|${lvl}`, statsKey, w);
         recordStatVote(colLevelBuildVotes, `${cid}|${lvl}`, statsKey, w);
       }
@@ -1286,6 +1292,7 @@ export function computeInvestmentRecommendationsV2(
   };
 
   const resolveBuildStats = (
+    modeSlug: string,
     heroId: number,
     cid: number,
     lvl: number,
@@ -1293,6 +1300,10 @@ export function computeInvestmentRecommendationsV2(
   ): readonly string[] => {
     const normalized = normalizeStatBuild(rawStats);
     if (normalized.length > 0) return normalized;
+    const fromModeHero = bestVotedStats(modeHeroColBuildVotes.get(`${modeSlug}|${heroId}|${cid}|${lvl}`));
+    if (fromModeHero.length > 0) return fromModeHero;
+    const fromModeCol = bestVotedStats(modeColLevelBuildVotes.get(`${modeSlug}|${cid}|${lvl}`));
+    if (fromModeCol.length > 0) return fromModeCol;
     const fromHero = bestVotedStats(heroColBuildVotes.get(`${heroId}|${cid}|${lvl}`));
     if (fromHero.length > 0) return fromHero;
     return bestVotedStats(colLevelBuildVotes.get(`${cid}|${lvl}`));
@@ -1375,7 +1386,7 @@ export function computeInvestmentRecommendationsV2(
         const cid = pick.collection.catalogId ?? resolved?.id;
         if (cid === undefined) continue;
         const lvl = targetLevelFromSnapshot(pick.collection);
-        const stats = resolveBuildStats(pick.hid, cid, lvl, desiredStatsFromSnapshot(pick.collection));
+        const stats = resolveBuildStats(sub.mode, pick.hid, cid, lvl, desiredStatsFromSnapshot(pick.collection));
         if (stats.length === 0) continue;
         const key = makeBuildKey(cid, lvl, stats);
         runCounts.set(key, (runCounts.get(key) ?? 0) + 1);
@@ -1409,7 +1420,7 @@ export function computeInvestmentRecommendationsV2(
       const cls = pick.collection.class ?? resolved?.class ?? 'Support';
       const reqLvl = targetLevelFromSnapshot(pick.collection);
       const rawStats = desiredStatsFromSnapshot(pick.collection);
-      const desired = resolveBuildStats(pick.hid, cid, reqLvl, rawStats);
+      const desired = resolveBuildStats(row.modeSlug, pick.hid, cid, reqLvl, rawStats);
       // Skip stat-less entries that have no mythic stat nodes anywhere in the DB.
       if (desired.length === 0) continue;
 

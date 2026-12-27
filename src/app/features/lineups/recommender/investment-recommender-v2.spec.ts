@@ -345,6 +345,74 @@ describe('investment-recommender-v2 cost model', () => {
     expect(sheepSteps[0].targetLevel).toBe(21);
   });
 
+  it('scopes collection stat imputation by mode so TS HP stats do not overwrite NC F.ATK builds', () => {
+    const hero = makeHero(1, 'TankHero');
+    const watchCatalog = { id: 3, class: 'Tank' as const, codeName: 'timeg', name: 'Timeline Watch' };
+    const tsMode = { ...ncMode, slug: 'treasure-scramble', name: 'Treasure Scramble', targets: ['Frost'] };
+
+    const makeSub = (id: number, mode: string, stats: readonly string[]): Submission => ({
+      id,
+      mode,
+      target: mode === 'treasure-scramble' ? 'Frost' : 'Boss Cycle',
+      by: 'tester',
+      notes: '',
+      heroLevel: null,
+      days: 1,
+      up: 20,
+      result: {},
+      forms: [
+        {
+          key: 'B1',
+          label: 'B1',
+          beast: '',
+          petId: null,
+          petLevel: null,
+          timeSeconds: null,
+          heroes: [
+            {
+              ...makePick(1, 0, 30, 9, 60),
+              collection: {
+                catalogId: watchCatalog.id,
+                name: watchCatalog.name,
+                class: 'Tank',
+                nodes: stats.map((st, idx) => ({ slotIndex: idx, tier: 'mythic' as const, stat: st as never })),
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    // 4 TS guides with explicit HP, 1 NC guide with explicit F.ATK, and 2 stat-less NC guides.
+    // Mode-scoped imputation should impute the stat-less NC guides as F.ATK (not HP).
+    const submissions = [
+      makeSub(1, 'treasure-scramble', ['hp']),
+      makeSub(2, 'treasure-scramble', ['hp']),
+      makeSub(3, 'treasure-scramble', ['hp']),
+      makeSub(4, 'treasure-scramble', ['hp']),
+      makeSub(5, 'nightmare-corridor', ['full_atk']),
+      makeSub(6, 'nightmare-corridor', []),
+      makeSub(7, 'nightmare-corridor', []),
+    ];
+    const roster = { 1: { ascension: 'ascended_1' as const, inv: '309e60', si: 30, furn: 9, eng: 60 } };
+
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['nightmare-corridor'],
+      modes: [ncMode, tsMode],
+      submissions,
+      roster,
+      petRoster: {},
+      collections: [],
+      collectionCatalog: [watchCatalog],
+      heroes: [hero],
+      pets: [],
+    });
+
+    expect(res.collections.length).toBe(1);
+    expect(res.collections[0].desiredStats).toEqual(['full_atk']);
+    expect(res.collections[0].demandCount).toBe(3);
+  });
+
   it('uses data-driven stepped progression for heroes (recommends observed 309e60 before 409e60)', () => {
     const hero = makeHero(1, 'HeroStep');
     const makeSub = (id: number, si: number, furn: number, eng: number): Submission => ({

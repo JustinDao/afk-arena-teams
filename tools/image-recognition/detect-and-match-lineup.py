@@ -5581,6 +5581,157 @@ def _apply_pet_level_requirements_from_notes(solved_teams):
             pet["level"] = best_req
 
 
+_ATTACK_COL_STATS = frozenset({
+    "atk", "cda", "crit", "erosion", "err", "full_atk",
+    "full_erosion", "is", "ll", "mp", "pp", "prf",
+})
+_DEFENSE_COL_STATS = frozenset({
+    "armor", "buffer", "cbr", "cdr", "def", "diss", "dmg_resist",
+    "full_buffer", "full_def", "full_hp", "heal", "hp", "ty",
+})
+_HERO_NOTE_EXTRA_ALIASES = {
+    "elijah-lailah": ("twins", "elijah"),
+    "highborn-leviathan": ("levi", "leviathan"),
+    "awakened-envydiel": ("envy", "envydiel"),
+    "lysander": ("lys", "lysander"),
+    "liberta": ("lib", "liberta"),
+    "awakened-eluard": ("aelu", "aeluard", "eluard"),
+    "awakened-estrilda": ("aestrilda", "estrilda"),
+    "awakened-shemira": ("ashemira", "ashem", "shemira"),
+    "awakened-fawkes": ("afawkes", "fawkes"),
+    "awakened-theowyn": ("atheowyn", "atheo", "theo", "theowyn"),
+    "judy-punch": ("judy", "j&p", "judy & punch"),
+    "kafka-hibino": ("kafka",),
+    "sung-jinwoo": ("sjw", "jinwoo", "sung"),
+    "highborn-thalassa": ("thalassa",),
+    "highborn-elthara": ("elthara",),
+    "highborn-lan": ("lan",),
+    "highborn-skylan": ("skylan",),
+    "highborn-hildwin": ("hildwin",),
+    "highborn-brenna": ("brenna",),
+    "highborn-odysseus": ("odysseus",),
+    "highborn-haelia": ("haelia",),
+    "highborn-kaelon": ("kaelon",),
+    "awakened-gavus": ("gavus", "agavus"),
+    "awakened-athalia": ("aathalia", "athalia"),
+    "awakened-lyca": ("alyca", "lyca"),
+    "awakened-thoran": ("athoran", "thoran"),
+    "awakened-safiya": ("asafiya", "safiya"),
+    "awakened-eironn": ("aeironn", "eironn"),
+    "awakened-lucius": ("alucius", "lucius"),
+    "awakened-belinda": ("abelinda", "belinda"),
+    "awakened-maetria": ("maetria", "amaetria"),
+    "awakened-zohra": ("zohra",),
+    "awakened-skriath": ("askriath", "skriath"),
+    "awakened-pippa": ("apippa", "pippa"),
+}
+# Ordered so compound tokens (f.atk, f.ero, f.hp, f.def) match before bare atk/ero/hp/def.
+_COL_STAT_PATTERNS = (
+    ("full_atk", re.compile(r"\bf\.?\s*atk\b|\bfull[\s_-]*atk\b", re.IGNORECASE)),
+    ("full_erosion", re.compile(r"\bf\.?\s*ero(?:sion)?\b|\bfull[\s_-]*ero(?:sion)?\b", re.IGNORECASE)),
+    ("full_hp", re.compile(r"\bf\.?\s*hp\b|\bfull[\s_-]*hp\b", re.IGNORECASE)),
+    ("full_def", re.compile(r"\bf\.?\s*def\b|\bfull[\s_-]*def\b", re.IGNORECASE)),
+    ("cda", re.compile(r"\bcda\b", re.IGNORECASE)),
+    ("erosion", re.compile(r"\bero(?:sion)?\b", re.IGNORECASE)),
+    ("crit", re.compile(r"\bcrit\b", re.IGNORECASE)),
+    ("err", re.compile(r"\berr\b", re.IGNORECASE)),
+    ("mp", re.compile(r"\bmp\b", re.IGNORECASE)),
+    ("pp", re.compile(r"\bpp\b", re.IGNORECASE)),
+    ("prf", re.compile(r"\bprf\b", re.IGNORECASE)),
+    ("ty", re.compile(r"\bty\b", re.IGNORECASE)),
+    ("heal", re.compile(r"\bheal(?:ing)?\b", re.IGNORECASE)),
+    ("hp", re.compile(r"\bhp\b", re.IGNORECASE)),
+    ("def", re.compile(r"\bdef\b", re.IGNORECASE)),
+    ("atk", re.compile(r"\batk\b", re.IGNORECASE)),
+    # 'is' is an English word; only match uppercase IS or explicit stat phrasing ('is stack', 'is collection', 'much is').
+    ("is", re.compile(r"(?:\bIS\b|\b(?:an|much|with|wants?|needs?|uses?)\s+is(?:\s+(?:stack|collection|coll|nodes?))?\b|\bis\s+(?:stack|collection|coll)\b)", re.IGNORECASE)),
+)
+_STAT_INTENT_PAT = re.compile(
+    r"\b(?:wants?|needs?|uses?|stack|collection|coll|bounty|vault|watch|blade|storm|rose|horn|mirror|flight|fang|armor|wings|pact|core|talon|wheel|relic|sealer)\b|:\s*(?:\+\d|f\.?atk|atk|cda|ero|is\b|mp\b|pp\b|hp\b|def\b|ty\b|heal|err|crit|prf)",
+    re.IGNORECASE,
+)
+
+
+def extract_hero_collection_stats_from_notes(notes, hero_name="", hero_slug=""):
+    """Extract canonical collection stats (attackStats, defenseStats) for a hero from formation notes."""
+    if not notes:
+        return [], []
+    slug = (hero_slug or "").strip().lower()
+    aliases = list(_HERO_NOTE_EXTRA_ALIASES.get(slug, ()))
+    clean_name = re.sub(r"\s*\([^)]*\)", "", hero_name or "").strip().lower()
+    if clean_name and clean_name not in aliases:
+        aliases.append(clean_name)
+    first_word = clean_name.split()[0] if clean_name else ""
+    if len(first_word) >= 3 and first_word not in aliases:
+        aliases.append(first_word)
+    if not aliases:
+        return [], []
+
+    found = []
+    for line in notes.splitlines():
+        low = line.lower()
+        # Skip gear/boots/removal lines that aren't collection stat lines
+        if re.search(r"\b(?:boots|weapon|helmet|chest|gear|lowest\s+hp|highest\s+cmbr|removing|remove)\b", low) and not re.search(r"\b(?:stack|collection|coll|watch|blade|storm|bounty|vault|rose|horn|mirror|flight)\b", low):
+            continue
+        if not any(re.search(rf"\b{re.escape(a)}\b", low) for a in aliases):
+            continue
+        if not _STAT_INTENT_PAT.search(line):
+            continue
+        # Mask already-matched compound tokens (e.g. f.atk) so bare 'atk' isn't double-counted.
+        working = line
+        for stat_key, pat in _COL_STAT_PATTERNS:
+            if stat_key == "is":
+                # For 'is', verify either uppercase IS or explicit stat context in line
+                if not (re.search(r"\bIS\b", working) or re.search(r"\bis\s+(?:stack|collection|coll)\b|\b(?:much|an)\s+is\b", working, re.IGNORECASE)):
+                    continue
+            if pat.search(working):
+                if stat_key not in found:
+                    found.append(stat_key)
+                working = pat.sub(" ", working)
+        if found:
+            break
+
+    # Cap to top 2 distinct stats to avoid noisy multi-clause lines
+    found = found[:2]
+    attack = [s for s in found if s in _ATTACK_COL_STATS]
+    defense = [s for s in found if s in _DEFENSE_COL_STATS]
+    return attack, defense
+
+
+def _apply_collection_stats_from_notes(solved_teams):
+    """Fill missing collection stat recommendations from a team's notes when only the collection icon was detected."""
+    if not solved_teams:
+        return
+    for t in solved_teams:
+        notes = t.get("notes") or ""
+        if not notes:
+            continue
+        for h in t.get("heroes") or []:
+            col = h.get("collection")
+            if not isinstance(col, dict):
+                continue
+            nodes = col.get("nodes") or []
+            has_mythic = any(
+                isinstance(n, dict) and n.get("stat") != "skill_level" and n.get("tier") == "mythic"
+                for n in nodes
+            )
+            if has_mythic or col.get("recommendation"):
+                continue
+            atk, dfn = extract_hero_collection_stats_from_notes(
+                notes,
+                hero_name=h.get("name") or "",
+                hero_slug=h.get("slug") or "",
+            )
+            if atk or dfn:
+                sk = sum(1 for n in nodes if isinstance(n, dict) and n.get("stat") == "skill_level")
+                col["recommendation"] = {
+                    "level": min(3, max(1, 1 + sk)),
+                    "catalogId": col.get("catalog_id") or col.get("catalogId"),
+                    "attackStats": atk,
+                    "defenseStats": dfn,
+                }
+
+
 def detect_and_assemble_teams_for_image(
     img,
     model,
@@ -5829,6 +5980,7 @@ def detect_and_assemble_teams_for_image(
     if H >= 3000 and 2400 <= W < 3400 and guide_kind not in ("hfc", "abex_grid", "dragonforge_history"):
         _extract_ts_guide_team_notes(img, solved_teams)
     _apply_pet_level_requirements_from_notes(solved_teams)
+    _apply_collection_stats_from_notes(solved_teams)
     if guide_kind != "hfc":
         _extract_guide_results_and_target_hints(img, solved_teams)
     _resolve_duplicates_and_flag_confidence(solved_teams, hero_meta)
