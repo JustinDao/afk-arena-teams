@@ -449,6 +449,7 @@ function buildCandidatesForComp(
       && (!strictInvestment || (underCount === 0 && !underPetLevel));
 
     let score = 10_000 + perfScore + collectionFitBonus - guideSubPenalty;
+    if (missingCount === 0 && !missingPet) score += 900;
     score -= missingCount * 2_400;
     if (missingPet) score -= 950;
 
@@ -879,9 +880,44 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     const prunedBase = pruneCandidates(allCandidates, MAX_TS_CANDIDATES);
     const prunedIds = new Set(prunedBase.map((c) => c.id));
     for (const c of initialBest) {
-      if (!prunedIds.has(c.id)) prunedBase.push(c);
+      if (!prunedIds.has(c.id)) {
+        prunedBase.push(c);
+        prunedIds.add(c.id);
+      }
     }
     prunedBase.sort((a, b) => b.score - a.score);
+
+    // Also warm-start N teams from the best (N-1)-team core + best disjoint Nth candidate
+    // so expanding e.g. 6 -> 7 teams never loses a strong 5/6 ready core to DFS budget limits.
+    if (uniqueAcross && desiredCount >= 5) {
+      const core = solveUnorderedTeams(prunedBase, desiredCount - 1, true);
+      if (core.length === desiredCount - 1) {
+        const usedH = new Set<number>();
+        const usedP = new Set<number>();
+        for (const c of core) {
+          for (const hid of c.heroIds) usedH.add(hid);
+          if (c.petId !== null) usedP.add(c.petId);
+        }
+        let bestExtra: CompCandidate | null = null;
+        for (const c of allCandidates) {
+          if (c.mercHeroId !== null || hasConflict(c, usedH, usedP)) continue;
+          if (!bestExtra || c.score > bestExtra.score) bestExtra = c;
+        }
+        if (bestExtra) {
+          const expanded = [...core, bestExtra];
+          const expandedScore = expanded.reduce((sum, c) => sum + c.score, 0);
+          if (expanded.length > initialBest.length || (expanded.length === initialBest.length && expandedScore > initialBestScore)) {
+            initialBest = expanded;
+            initialBestScore = expandedScore;
+            if (!prunedIds.has(bestExtra.id)) {
+              prunedBase.push(bestExtra);
+              prunedIds.add(bestExtra.id);
+              prunedBase.sort((a, b) => b.score - a.score);
+            }
+          }
+        }
+      }
+    }
 
     chosenCandidates = solveUnorderedTeams(prunedBase, desiredCount, uniqueAcross, initialBest).map((cand, index) => ({
       ...cand,

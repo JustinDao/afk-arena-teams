@@ -640,4 +640,100 @@ describe('Recommender V2 consensus modeling', () => {
     expect(recTied.teams[0]?.formation.spHeroId).toBeNull();
     expect(recTied.teams[0]?.spInferred).toBeUndefined();
   });
+
+  it('prefers keeping complete ready teams intact over spreading missing heroes across partial teams in TS', () => {
+    const tsMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'treasure-scramble',
+      name: 'Treasure Scramble',
+      targets: ['Fountain'],
+      variable: { min: 2, max: 7, default: 2 },
+      uniqueAcross: true,
+    };
+    const poolHeroes: Hero[] = Array.from({ length: 12 }, (_, i) => ({
+      id: 201 + i,
+      name: `Hero ${i + 1}`,
+      faction: 'Celestial',
+      class: 'Warrior',
+      isAwakened: false,
+    }));
+    const pets: Pet[] = [
+      { id: 1, name: 'Pet 1', kind: 'standard' },
+      { id: 2, name: 'Pet 2', kind: 'standard' },
+    ];
+    const makeForm = (key: string, petId: number, hids: number[]) => ({
+      key,
+      label: key,
+      beast: `Pet ${petId}`,
+      petId,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: `Hero ${hid - 200}`,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    // User owns Heroes 201..208 (missing 209..212).
+    // Set A (slightly older): Team 1 = [201..205] (0 missing, READY), Team 2 = [206,207,208,209,210] (2 missing) -> 1/2 ready, 2 missing total.
+    // Set B (newer/higher up): Team 1 = [201..204,209] (1 missing), Team 2 = [205..208,210] (1 missing) -> 0/2 ready, 2 missing total.
+    const subA: Submission = {
+      id: 501,
+      mode: 'treasure-scramble',
+      target: 'Fountain',
+      up: 10,
+      days: 10,
+      result: {},
+      notes: '',
+      by: 'a',
+      heroLevel: null,
+      forms: [
+        makeForm('t1', 1, [201, 202, 203, 204, 205]),
+        makeForm('t2', 2, [206, 207, 208, 209, 210]),
+      ],
+    };
+    const subB: Submission = {
+      id: 502,
+      mode: 'treasure-scramble',
+      target: 'Fountain',
+      up: 40,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'b',
+      heroLevel: null,
+      forms: [
+        makeForm('t1', 1, [201, 202, 203, 204, 209]),
+        makeForm('t2', 2, [205, 206, 207, 208, 210]),
+      ],
+    };
+
+    const roster: Record<string, RosterEntry> = {};
+    for (let id = 201; id <= 208; id++) {
+      roster[id] = { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 };
+    }
+
+    const rec = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 2,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: [subA, subB],
+      roster,
+      petRoster: { 1: { level: 18 }, 2: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: poolHeroes,
+      pets,
+    });
+
+    expect(rec.readyTeamCount).toBe(1);
+    expect(rec.teams.some((t) => t.missingHeroIds.length === 0)).toBeTrue();
+  });
 });
