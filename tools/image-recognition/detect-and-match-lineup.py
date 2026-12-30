@@ -2036,20 +2036,32 @@ def solve_teams(
                     )
                 else:
                     is_raku_wide = layout in ("rakudayyy_ts_rows", "row_5_col")
+                    is_groody_grid = layout == "multi_col_nc_grid"
                     roi_x0 = max(0, cx - 25)
                     roi_y0 = max(0, cy + ch - 10)
                     roi = img[
-                        roi_y0 : min(img.shape[0], cy + ch + (115 if is_raku_wide else 80)),
+                        roi_y0 : min(
+                            img.shape[0],
+                            cy + ch + (115 if is_raku_wide else (92 if is_groody_grid else 80)),
+                        ),
                         roi_x0 : min(img.shape[1], cx + cw + 25),
                     ]
+                    if is_groody_grid:
+                        g_sz = [
+                            max(36, round(cw * f))
+                            for f in (0.48, 0.54, 0.59, 0.63)
+                        ]
+                        node_sz_list = tuple(sorted(set(g_sz)))
+                    elif fast_grid:
+                        node_sz_list = (50,)
+                    elif is_raku_wide:
+                        node_sz_list = (48, 54, 60, 66, 72)
+                    else:
+                        node_sz_list = (46, 50, 54, 56)
                     raw_nodes = matcher.detect_nodes_in_roi(
                         roi,
                         node_assets,
-                        sz_list=(
-                            (50,)
-                            if fast_grid
-                            else ((48, 54, 60, 66, 72) if is_raku_wide else (46, 50, 54, 56))
-                        ),
+                        sz_list=node_sz_list,
                         max_nodes=2,
                         mse_thresh=1750.0,
                     )
@@ -2147,13 +2159,17 @@ def solve_teams(
                 c_conf = mse_to_confidence(
                     c_top1["effective_mse"], c_runner_mse, scale=2600.0
                 )
-                nx0, nx1 = max(0, bx - 22), min(img.shape[1], bx + round(bw * 0.56))
-                ny0, ny1 = max(0, by + round(bh * 0.44)), min(img.shape[0], by + bh + 34)
+                nx0, nx1 = max(0, bx - 26), min(img.shape[1], bx + round(bw * 0.60))
+                ny0, ny1 = max(0, by + round(bh * 0.42)), min(img.shape[0], by + bh + 38)
+                mc_scale = img.shape[1] / 1228.0
+                mc_sz_list = tuple(
+                    sorted(set(max(28, round(s * mc_scale)) for s in (38, 42, 44, 46, 48)))
+                )
                 raw_nodes = matcher.detect_nodes_in_roi(
                     img[ny0:ny1, nx0:nx1],
                     node_assets,
-                    sz_list=(36, 38, 40, 42),
-                    max_nodes=1,
+                    sz_list=mc_sz_list,
+                    max_nodes=2,
                     mse_thresh=1800.0,
                 )
                 for n_idx, n in enumerate(raw_nodes):
