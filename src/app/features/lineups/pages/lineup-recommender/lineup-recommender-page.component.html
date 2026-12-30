@@ -370,7 +370,11 @@
                             [investment]="heroDisplayInvestment(slot)"
                           />
                           @if (team.formation.spHeroId === slot.pick.hid) {
-                            <i class="sp-tag" appTooltip="SP skill enabled">SP</i>
+                            <i
+                              class="sp-tag"
+                              [class.inferred]="team.spInferred"
+                              [appTooltip]="team.spInferred ? (team.spInferredReason || 'Suggested SP (inferred from other guides)') : 'SP skill enabled'"
+                            >SP</i>
                           }
                           @if (slot.isMerc) {
                             <i class="tag merc-tag" [class.below-sp]="team.formation.spHeroId === slot.pick.hid" appTooltip="Recommended mercenary">merc</i>
@@ -548,7 +552,13 @@
                         <div class="alt-hero" [class]="slot.status">
                           <span class="hero-portrait">
                             <app-hero-icon [name]="heroDisplayName(slot)" [imageUrl]="slot.pick.iconUrl ?? null" size="medium" [ascension]="heroDisplayAscension(slot)" [investment]="heroDisplayInvestment(slot)" />
-                            @if (ctx.entry.baseTeam.formation.spHeroId === slot.pick.hid) { <i class="sp-tag">SP</i> }
+                            @if (ctx.entry.baseTeam.formation.spHeroId === slot.pick.hid) {
+                              <i
+                                class="sp-tag"
+                                [class.inferred]="ctx.entry.baseTeam.spInferred"
+                                [appTooltip]="ctx.entry.baseTeam.spInferred ? (ctx.entry.baseTeam.spInferredReason || 'Suggested SP (inferred from other guides)') : 'SP skill enabled'"
+                              >SP</i>
+                            }
                           </span>
                           <span class="alt-hero-name">{{ heroDisplayName(slot) }}</span>
                         </div>
@@ -594,7 +604,13 @@
                           <div class="alt-hero" [class]="slot.status" [class.changed]="isChanged">
                             <span class="hero-portrait">
                               <app-hero-icon [name]="heroDisplayName(slot)" [imageUrl]="slot.pick.iconUrl ?? null" size="medium" [ascension]="heroDisplayAscension(slot)" [investment]="heroDisplayInvestment(slot)" />
-                              @if (alt.formation.spHeroId === slot.pick.hid) { <i class="sp-tag">SP</i> }
+                              @if (alt.formation.spHeroId === slot.pick.hid) {
+                                <i
+                                  class="sp-tag"
+                                  [class.inferred]="alt.spInferred"
+                                  [appTooltip]="alt.spInferred ? (alt.spInferredReason || 'Suggested SP (inferred from other guides)') : 'SP skill enabled'"
+                                >SP</i>
+                              }
                               @if (slot.isMerc) { <i class="tag merc-tag" [class.below-sp]="alt.formation.spHeroId === slot.pick.hid">merc</i> }
                             </span>
                             <span class="alt-hero-name">{{ heroDisplayName(slot) }}</span>

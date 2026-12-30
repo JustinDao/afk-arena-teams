@@ -24,6 +24,7 @@ import {
   buildCollectionModel,
   buildInvestmentModel,
   buildModeledCompsForSlot,
+  buildSpModel,
   evaluateHeroAgainstTarget,
   HeroCollectionModel,
   HeroInvestmentModel,
@@ -102,6 +103,8 @@ export interface RecommendedTeam {
   readonly ownedPetLevel: number | null;
   readonly runnable: boolean;
   readonly score: number;
+  readonly spInferred?: boolean;
+  readonly spInferredReason?: string;
   readonly alternativeTeams?: readonly RecommendedTeam[];
 }
 
@@ -754,6 +757,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
   // investments or collections in any single submission are imputed from other lineups.
   const investmentModel = buildInvestmentModel(submissions, heroById);
   const collectionModel = buildCollectionModel(submissions, heroById);
+  const spModel = buildSpModel(submissions, heroById);
 
   const matchingSubmissions = submissions.filter(
     (sub) => sub.mode === mode.slug && (!target || sub.target === target),
@@ -802,6 +806,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       collectionCatalog,
       petById,
       collectionModel,
+      spModel,
     ).filter((comp) => !excludedCompKeySet.has(comp.compKey));
 
     const allCandidates = modeledComps.flatMap((comp) =>
@@ -925,6 +930,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         collectionCatalog,
         petById,
         collectionModel,
+        spModel,
       );
       const filteredComps = modeledComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
       const compsToUse = filteredComps.length > 0 ? filteredComps : modeledComps;
@@ -1372,6 +1378,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           ownedPetLevel: alt.ownedPetLevel,
           runnable: alt.runnable,
           score: alt.score,
+          ...(alt.comp.spInferred ? { spInferred: true, spInferredReason: alt.comp.spInferredReason } : {}),
         };
       });
 
@@ -1393,6 +1400,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       ownedPetLevel: cand.ownedPetLevel,
       runnable: cand.runnable,
       score: cand.score,
+      ...(cand.comp.spInferred ? { spInferred: true, spInferredReason: cand.comp.spInferredReason } : {}),
       ...(alternativeTeams.length > 0 ? { alternativeTeams } : {}),
     };
   });

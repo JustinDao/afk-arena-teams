@@ -542,4 +542,102 @@ describe('Recommender V2 consensus modeling', () => {
     expect(slot?.collectionSource).toBe('class');
     expect(slot?.collectionAssignment.target?.catalogId).toBe(9);
   });
+
+  it('infers SP for multi-Awakened comps with missing spHeroId from pairwise guide history and skips 50/50 ties', () => {
+    const crMode: ModeConfig = MODES.find((m) => m.slug === 'cursed-realm')!;
+    const awakenedHeroes: Hero[] = [
+      { id: 101, name: 'Hybris', faction: 'Hypogean', class: 'Warrior', isAwakened: true },
+      { id: 102, name: 'Estrilda', faction: 'Lightbearer', class: 'Tank', isAwakened: true },
+      { id: 103, name: 'Envydiel', faction: 'Hypogean', class: 'Ranger', isAwakened: true },
+      { id: 104, name: 'Laios', faction: 'Dimensional', class: 'Warrior', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Treatspector', kind: 'standard' }];
+
+    const makeSub = (id: number, target: string, hids: number[], spHeroId: number | null): Submission => ({
+      id,
+      mode: 'cursed-realm',
+      target,
+      up: 20,
+      days: 1,
+      result: { damage: 47_000_000_000 },
+      notes: '',
+      by: 'guide',
+      heroLevel: null,
+      forms: [
+        {
+          key: 'sg3',
+          label: 'SG3',
+          beast: 'Treatspector',
+          petId: 1,
+          petLevel: 18,
+          timeSeconds: null,
+          spHeroId,
+          heroes: hids.map((hid, pos) => ({
+            pos,
+            hid,
+            name: awakenedHeroes.find((h) => h.id === hid)!.name,
+            inv: { si: 30, furn: 9, eng: 60 },
+            ascension: 'ascended_1',
+            merc: false,
+            collection: null,
+          })),
+        },
+      ],
+    });
+
+    // Two Dune guides explicitly pick Hybris over Estrilda; Kane guide omits spHeroId.
+    const submissions = [
+      makeSub(1, 'Dune', [101, 102, 104], 101),
+      makeSub(2, 'Dune', [101, 102, 104], 101),
+      makeSub(3, 'Kane', [101, 102, 104], null),
+    ];
+
+    const rec = recommendLineupForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: false,
+      submissions,
+      roster: {
+        101: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        102: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        104: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: awakenedHeroes,
+      pets,
+    });
+
+    expect(rec.teams[0]?.formation.spHeroId).toBe(101);
+    expect(rec.teams[0]?.spInferred).toBeTrue();
+    expect(rec.teams[0]?.spInferredReason).toContain('Hybris');
+
+    // A 1-1 tie between Hybris and Envydiel should NOT guess an SP.
+    const tiedSubs = [
+      makeSub(10, 'Dune', [101, 103, 104], 101),
+      makeSub(11, 'Dune', [101, 103, 104], 103),
+      makeSub(12, 'Kane', [101, 103, 104], null),
+    ];
+    const recTied = recommendLineupForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: tiedSubs,
+      roster: {
+        101: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        103: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        104: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: awakenedHeroes,
+      pets,
+    });
+    expect(recTied.teams[0]?.formation.spHeroId).toBeNull();
+    expect(recTied.teams[0]?.spInferred).toBeUndefined();
+  });
 });

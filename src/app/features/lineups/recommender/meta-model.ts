@@ -68,6 +68,8 @@ export interface ModeledComp {
   readonly petIconUrl: string | null;
   readonly petLevel: number | null;
   readonly spHeroId: number | null;
+  readonly spInferred?: boolean;
+  readonly spInferredReason?: string;
   readonly avgTimeSeconds: number | null;
   readonly avgDamage: number | null;
   readonly evidenceWeight: number;
@@ -683,6 +685,175 @@ function synthesizeConsensusCollection(
   };
 }
 
+export interface InferredSpResult {
+  readonly heroId: number;
+  readonly reason: string;
+}
+
+interface SpPairStats {
+  count: number;
+  winsA: number;
+  winsB: number;
+  weightA: number;
+  weightB: number;
+}
+
+interface SpHeroRate {
+  appearances: number;
+  wins: number;
+}
+
+/**
+ * Learns Awakened SP preferences from explicit multi-Awakened formations across all submissions:
+ * 1) Pairwise head-to-head SP wins (e.g. Hybris vs aEstrilda -> Hybris 6/6)
+ * 2) Global SP pick-rate in multi-Awakened comps as a fallback when the exact pair is unseen.
+ */
+export class HeroSpModel {
+  private readonly pairStats = new Map<string, SpPairStats>();
+  private readonly heroRates = new Map<number, SpHeroRate>();
+
+  addFormation(awakenedIds: readonly number[], spHeroId: number, weight: number): void {
+    const unique = [...new Set(awakenedIds)];
+    if (unique.length < 2 || !unique.includes(spHeroId)) return;
+
+    for (const hid of unique) {
+      let rate = this.heroRates.get(hid);
+      if (!rate) {
+        rate = { appearances: 0, wins: 0 };
+        this.heroRates.set(hid, rate);
+      }
+      rate.appearances += 1;
+      if (hid === spHeroId) rate.wins += 1;
+    }
+
+    for (const other of unique) {
+      if (other === spHeroId) continue;
+      const a = Math.min(spHeroId, other);
+      const b = Math.max(spHeroId, other);
+      const key = `${a}|${b}`;
+      let st = this.pairStats.get(key);
+      if (!st) {
+        st = { count: 0, winsA: 0, winsB: 0, weightA: 0, weightB: 0 };
+        this.pairStats.set(key, st);
+      }
+      st.count += 1;
+      if (spHeroId === a) {
+        st.winsA += 1;
+        st.weightA += weight;
+      } else {
+        st.winsB += 1;
+        st.weightB += weight;
+      }
+    }
+  }
+
+  resolve(awakenedIds: readonly number[], heroById: ReadonlyMap<number, Hero>): InferredSpResult | null {
+    const unique = [...new Set(awakenedIds)];
+    if (unique.length < 2) return null;
+
+    // Tier 1: Pairwise head-to-head record among the Awakened heroes on this team.
+    let bestPairHero: number | null = null;
+    let bestPairShare = 0;
+    let bestPairWins = 0;
+    let bestPairTotal = 0;
+
+    for (const cand of unique) {
+      let wins = 0;
+      let total = 0;
+      let winW = 0;
+      let totalW = 0;
+      for (const other of unique) {
+        if (other === cand) continue;
+        const a = Math.min(cand, other);
+        const b = Math.max(cand, other);
+        const st = this.pairStats.get(`${a}|${b}`);
+        if (!st) continue;
+        total += st.count;
+        totalW += st.weightA + st.weightB;
+        if (cand === a) {
+          wins += st.winsA;
+          winW += st.weightA;
+        } else {
+          wins += st.winsB;
+          winW += st.weightB;
+        }
+      }
+      if (total >= 2 && totalW > 0) {
+        const share = winW / totalW;
+        if (share >= 0.65 && (share > bestPairShare || (share === bestPairShare && total > bestPairTotal))) {
+          bestPairHero = cand;
+          bestPairShare = share;
+          bestPairWins = wins;
+          bestPairTotal = total;
+        }
+      }
+    }
+
+    if (bestPairHero !== null) {
+      const winnerMeta = heroById.get(bestPairHero);
+      const winnerName = winnerMeta ? displayHeroName(winnerMeta) : `Hero #${bestPairHero}`;
+      const peerNames = unique
+        .filter((id) => id !== bestPairHero)
+        .map((id) => {
+          const m = heroById.get(id);
+          return m ? displayHeroName(m) : `Hero #${id}`;
+        })
+        .join(' / ');
+      return {
+        heroId: bestPairHero,
+        reason: `Suggested SP — ${winnerName} won ${bestPairWins}/${bestPairTotal} guides alongside ${peerNames}`,
+      };
+    }
+
+    // Tier 2: Global multi-Awakened SP pick-rate fallback.
+    const rankedRates = unique
+      .map((hid) => {
+        const r = this.heroRates.get(hid);
+        return {
+          hid,
+          appearances: r?.appearances ?? 0,
+          rate: r && r.appearances > 0 ? r.wins / r.appearances : 0,
+        };
+      })
+      .sort((a, b) => b.rate - a.rate || b.appearances - a.appearances);
+
+    const top = rankedRates[0];
+    const second = rankedRates[1];
+    if (top && second && top.appearances >= 3 && top.rate >= 0.55 && top.rate - second.rate >= 0.25) {
+      const winnerMeta = heroById.get(top.hid);
+      const winnerName = winnerMeta ? displayHeroName(winnerMeta) : `Hero #${top.hid}`;
+      const pct = Math.round(top.rate * 100);
+      return {
+        heroId: top.hid,
+        reason: `Suggested SP — ${winnerName} is picked in ${pct}% of multi-Awakened guides`,
+      };
+    }
+
+    return null;
+  }
+}
+
+export function buildSpModel(
+  submissions: readonly Submission[],
+  heroById: ReadonlyMap<number, Hero>,
+): HeroSpModel {
+  const model = new HeroSpModel();
+  for (const sub of submissions) {
+    const recency = Math.pow(0.5, Math.max(0, sub.days) / RECENCY_HALF_LIFE_DAYS);
+    const weight = recency * (1 + Math.log1p(Math.max(0, sub.up)) * 0.25);
+    for (const form of sub.forms) {
+      if (!form.spHeroId) continue;
+      const awakenedIds = form.heroes
+        .filter((h) => heroById.get(h.hid)?.isAwakened)
+        .map((h) => h.hid);
+      if (awakenedIds.length >= 2) {
+        model.addFormation(awakenedIds, form.spHeroId, weight);
+      }
+    }
+  }
+  return model;
+}
+
 /**
  * Aggregates raw formations for a given (mode, target, slot) into modeled comps
  * grouped by (canonical hero set + petId), with consensus investments, pets, and collections.
@@ -698,6 +869,7 @@ export function buildModeledCompsForSlot(
   collectionCatalog: readonly CollectionCatalogItem[],
   petById: ReadonlyMap<number, Pet>,
   collectionModel?: HeroCollectionModel,
+  spModel?: HeroSpModel,
 ): ModeledComp[] {
   if (entries.length === 0) return [];
 
@@ -809,11 +981,26 @@ export function buildModeledCompsForSlot(
     }
 
     let spHeroId: number | null = rep.formation.spHeroId ?? null;
+    let spInferred = false;
+    let spInferredReason: string | undefined;
     let bestSpWeight = 0;
     for (const [hid, w] of spVotes.entries()) {
       if (w > bestSpWeight) {
         bestSpWeight = w;
         spHeroId = hid;
+      }
+    }
+    if (spHeroId === null && spModel) {
+      const awakenedIds = rep.formation.heroes
+        .filter((h) => heroById.get(h.hid)?.isAwakened)
+        .map((h) => h.hid);
+      if (awakenedIds.length >= 2) {
+        const inferred = spModel.resolve(awakenedIds, heroById);
+        if (inferred) {
+          spHeroId = inferred.heroId;
+          spInferred = true;
+          spInferredReason = inferred.reason;
+        }
       }
     }
 
@@ -981,6 +1168,7 @@ export function buildModeledCompsForSlot(
       petIconUrl: rep.formation.petIconUrl ?? petMeta?.iconUrl ?? null,
       petLevel: consensusPetLevel,
       spHeroId,
+      ...(spInferred ? { spInferred, spInferredReason } : {}),
       avgTimeSeconds: timeWeight > 0 ? Math.round((timeWeightedSum / timeWeight) * 10) / 10 : null,
       avgDamage: dmgWeight > 0 ? dmgWeightedSum / dmgWeight : null,
       evidenceWeight: totalWeight,

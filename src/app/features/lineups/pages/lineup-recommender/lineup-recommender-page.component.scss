@@ -436,6 +436,12 @@
   color: #111;
 }
 
+.sp-tag.inferred {
+  background: color-mix(in srgb, var(--app-warning) 28%, var(--app-surface));
+  color: var(--app-warning);
+  border: 1px dashed var(--app-warning);
+}
+
 .merc-tag {
   right: -4px;
   background: var(--app-primary);
