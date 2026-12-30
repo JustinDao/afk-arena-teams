@@ -1229,12 +1229,13 @@ insert into heroes (id, slug, name, faction, class, hero_type, role, rarity, is_
   (256, 'kafka-hibino', 'Kafka Hibino', 'Dimensional', 'Tank', 'strength', 'Buffer', 'elite', false),
   (257, 'kikoru-shinomiya', 'Kikoru Shinomiya', 'Dimensional', 'Warrior', 'strength', 'Burst Damage', 'elite', false),
   (186, 'highborn-gwyneth', 'Gwyneth (Highborn)', 'Draconis', 'Tank', 'strength', 'Continuous Damage', 'legendary', false),
-  (258, 'awakened-theowyn', 'Theowyn (Awakened)', 'Graveborn', 'Mage', 'intelligence', 'Buffer', 'legendary', true),
+  (258, 'awakened-theowyn', 'Theowyn (Awakened)', 'Graveborn', 'Support', 'intelligence', 'Buffer', 'legendary', true),
   (259, 'greisman', 'Greisman', 'Graveborn', 'Mage', 'intelligence', 'Debuffer', 'elite', false),
   (260, 'highborn-brenna', 'Brenna (Highborn)', 'Draconis', 'Warrior', 'strength', 'Tank', 'legendary', false),
   (261, 'fidella', 'Fidella', 'Celestial', 'Warrior', 'strength', 'Continuous Damage', 'elite', false),
-  (262, 'hestia', 'Hestia', 'Dimensional', 'Mage', 'intelligence', 'Buffer', 'elite', false),
-  (263, 'ais-wallenstein', 'Ais Wallenstein', 'Dimensional', 'Ranger', 'agility', 'Continuous Damage', 'elite', false)
+  (262, 'hestia', 'Hestia', 'Dimensional', 'Support', 'intelligence', 'Buffer', 'elite', false),
+  (263, 'ais-wallenstein', 'Ais Wallenstein', 'Dimensional', 'Ranger', 'agility', 'Continuous Damage', 'elite', false),
+  (264, 'awakened-singnis', 'Singnis (Awakened)', 'Celestial', 'Support', 'intelligence', 'Control', 'legendary', true)
 on conflict (id) do update set
   slug = excluded.slug, name = excluded.name, faction = excluded.faction,
   class = excluded.class, hero_type = excluded.hero_type, role = excluded.role, rarity = excluded.rarity,

@@ -5637,6 +5637,7 @@ _HERO_NOTE_EXTRA_ALIASES = {
     "awakened-lucius": ("alucius", "lucius"),
     "awakened-belinda": ("abelinda", "belinda"),
     "awakened-maetria": ("maetria", "amaetria"),
+    "awakened-singnis": ("singnis", "asingnis"),
     "awakened-zohra": ("zohra",),
     "awakened-skriath": ("askriath", "skriath"),
     "awakened-pippa": ("apippa", "pippa"),

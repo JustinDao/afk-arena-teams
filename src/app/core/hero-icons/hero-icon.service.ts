@@ -24,6 +24,7 @@ const NAME_ALIASES: Readonly<Record<string, string>> = {
   joan: 'Joan of Arc',
   maetria: 'Awakened Maetria',
   rosa: 'Rosaline',
+  singnis: 'Awakened Singnis',
   zohra: 'Awakened Zohra',
 };
 

@@ -12,6 +12,7 @@ describe('HeroIconService', () => {
       '6019': { id: 6019, names: { en: 'Pandy Dumpty' }, isAwakened: false },
       '214': { id: 214, names: { en: 'Envydiel' }, isAwakened: true },
       '177': { id: 177, names: { en: 'Gavus' }, isAwakened: true },
+      '264': { id: 264, names: { en: 'Singnis' }, rarity: 'legendary', faction: 'Celestial', class: 'Mage', isAwakened: true },
       '163': { id: 163, names: { en: 'Daemia' }, isAwakened: false },
       '126': { id: 126, names: { en: 'Astar' }, isAwakened: false },
       '140': { id: 140, names: { en: 'Joan of Arc' }, isAwakened: false },
@@ -34,6 +35,10 @@ describe('HeroIconService', () => {
     expect(service.unitIdFor('Envydiel')).toBe(214);
     expect(service.unitIdFor('Awakened Gavus')).toBe(177);
     expect(service.unitIdFor('Gavus')).toBe(177);
+    expect(service.unitIdFor('Singnis')).toBe(264);
+    expect(service.unitIdFor('Awakened Singnis')).toBe(264);
+    expect(service.unitIdFor('Singnis (Awakened)')).toBe(264);
+    expect(service.lowestAscensionFor('Singnis (Awakened)')).toBe('legendary');
     expect(service.unitIdFor('Daemia')).toBe(163);
     expect(service.unitIdFor('Daemina')).toBe(163);
     expect(service.unitIdFor('Astarv')).toBe(126);
