@@ -8,6 +8,7 @@ Usage:
 
 import argparse
 import concurrent.futures
+import html as html_lib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 FANDOM_API = "https://afk-arena.fandom.com/api.php"
+AFK_GLOBAL_BASE = "https://www.afk.global/afk-arena/characters"
 USER_AGENT = "afk-arena-teams-skill-fetcher/1.0"
 
 # Known Fandom page title overrides where search/name matching can be ambiguous
@@ -252,6 +254,86 @@ def parse_hero_wikitext(wt):
     }
 
 
+def clean_html_text(fragment):
+    if not fragment:
+        return ""
+    s = re.sub(r"<script.*?</script>|<style.*?</style>", " ", fragment, flags=re.S | re.I)
+    s = re.sub(r"<br\s*/?>|</(?:p|div|li|tr|h\d)>", "\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html_lib.unescape(s)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()]
+    # Join inline percentage/number fragments cleanly
+    return "\n".join(ln for ln in lines if ln)
+
+
+def fetch_from_afk_global(hero):
+    """Fallback fetcher for newly released heroes not yet on Fandom, using afk.global."""
+    slug = hero["slug"]
+    base_name = re.sub(r"\s*\([^)]*\)", "", hero["name"]).strip().lower()
+    base_slug = re.sub(r"[^a-z0-9]+", "-", base_name).strip("-")
+    candidates = []
+    for s in (slug, re.sub(r"^(?:awakened|highborn)-", "", slug), base_slug):
+        if s and s not in candidates:
+            candidates.append(s)
+
+    page_html = None
+    page_url = None
+    for cand in candidates:
+        u = f"{AFK_GLOBAL_BASE}/{cand}"
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                page_html = r.read().decode("utf-8", errors="replace")
+                page_url = u
+                break
+        except Exception:
+            continue
+    if not page_html or 'id="skills"' not in page_html:
+        return None, None, None
+
+    def slice_between(start_id, end_ids):
+        m0 = re.search(rf'id="{re.escape(start_id)}"', page_html)
+        if not m0:
+            return ""
+        start = m0.start()
+        end = len(page_html)
+        for eid in end_ids:
+            m1 = re.search(rf'id="{re.escape(eid)}"', page_html[start + 10 :])
+            if m1:
+                end = min(end, start + 10 + m1.start())
+        return page_html[start:end]
+
+    skills_chunk = slice_between("skills", ["signature", "furniture", "engraving", "lore"])
+    # Split individual skill blocks (id="skill-400", id="skill-1", ...)
+    skill_starts = list(re.finditer(r'id="(skill-\d+)"', skills_chunk))
+    skills = []
+    sp_skill = ""
+    for i, m in enumerate(skill_starts):
+        sid = m.group(1)
+        seg = skills_chunk[m.start() : (skill_starts[i + 1].start() if i + 1 < len(skill_starts) else len(skills_chunk))]
+        txt = clean_html_text(seg)
+        lines = txt.splitlines()
+        sname = lines[0] if lines else sid
+        desc = "\n".join(lines[1:]).strip() if len(lines) > 1 else txt
+        if sid == "skill-400":
+            sp_skill = f"{sname}: {desc}"
+        skills.append({"name": sname, "description": desc})
+
+    si_text = clean_html_text(slice_between("signature", ["furniture", "engraving", "lore"]))
+    furn_text = clean_html_text(slice_between("furniture", ["engraving", "lore"]))
+    eng_text = clean_html_text(slice_between("engraving", ["lore"]))
+
+    parsed = {
+        "wiki_role": "",
+        "skills": skills,
+        "signature_item": si_text,
+        "furniture": furn_text,
+        "engraving": eng_text,
+        "sp_skill": sp_skill,
+    }
+    return f"{hero['name']} (afk.global)", parsed, page_url
+
+
 def load_supabase_heroes(meta_only=False):
     supa_url = os.environ.get("SUPABASE_URL", "https://leqttkaxdsjyjsmeiqaw.supabase.co")
     key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
@@ -389,14 +471,18 @@ def main():
 
     def worker(h):
         title, wt = resolve_hero_page(h)
-        if not wt:
-            return h, None, None, None
-        parsed = parse_hero_wikitext(wt)
-        return h, title, parsed, wt
+        if wt:
+            parsed = parse_hero_wikitext(wt)
+            src_url = f"https://afk-arena.fandom.com/wiki/{urllib.parse.quote(title.replace(' ', '_'))}"
+            return h, title, parsed, wt, src_url
+        g_title, g_parsed, g_url = fetch_from_afk_global(h)
+        if g_parsed:
+            return h, g_title, g_parsed, "", g_url
+        return h, None, None, None, None
 
     t0 = time.time()
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-        for h, title, parsed, wt in ex.map(worker, heroes):
+        for h, title, parsed, wt, src_url in ex.map(worker, heroes):
             if parsed:
                 if conn is not None:
                     conn.execute(
@@ -432,7 +518,7 @@ def main():
                     "furniture": parsed["furniture"] or None,
                     "engraving": parsed["engraving"] or None,
                     "sp_skill": parsed["sp_skill"] or None,
-                    "source_url": f"https://afk-arena.fandom.com/wiki/{urllib.parse.quote(title.replace(' ', '_'))}",
+                    "source_url": src_url,
                 })
                 ok += 1
             else:

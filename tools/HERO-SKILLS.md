@@ -3,8 +3,8 @@
 Parsed AFK Arena hero skill descriptions (all 4 skills + exact multipliers, Signature Item, 3F/9F Furniture, E30/E60 Engraving, and Awakened SP) are stored in Supabase in **`public.hero_skills`** (1 row per Ascended/Awakened/Highborn/Dimensional hero).
 
 ## Source & Update Cadence
-- **Source:** `https://afk-arena.fandom.com/api.php` (MediaWiki JSON API, no auth required).
-- **Lag:** New heroes typically appear on Fandom **~1–2 weeks after release** (e.g., `Fidella` appeared 2026-12-12, `Brenna` 2026-11-20, `Greisman` 2026-11-10, `aTheowyn` 2026-10-25).
+- **Primary source:** `https://afk-arena.fandom.com/api.php` (MediaWiki JSON API, no auth required). New heroes typically appear on Fandom **~1–2 weeks after release**.
+- **Day-1 automatic fallback:** `https://www.afk.global/afk-arena/characters/<slug>` — updated immediately on test/live release (used automatically whenever Fandom doesn't have a page yet, e.g. `Hestia`, `Ais Wallenstein`, `Singnis`).
 - **Awakened hero naming:** Fandom uses `"<Name> - <Subtitle>"` (e.g., `Hybris - Mirror of Kings`, `Gavus - Keeper of Order`, `Theowyn - Queen of Bound Souls`). `tools/fetch-hero-skills.py` resolves these automatically via MediaWiki search and verifies the page is Awakened (never mixing with a base 4F hero).
 
 ## How to Sync Newly Added / Missing Heroes
