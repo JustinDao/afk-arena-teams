@@ -469,6 +469,56 @@ describe('SubmitPageComponent', () => {
       expect(fixture.nativeElement.querySelector('.auth-error')).toBeNull();
       fixture.destroy();
     });
+
+    it('refetches data in the background on window focus and visible tab return', async () => {
+      const authMock = {
+        error: signal<string | null>(null),
+        user: signal<User | null>(null),
+        ready: signal(true),
+        configured: false,
+        initialize: async () => {},
+        onUserChange: () => () => {},
+        clearError() {
+          this.error.set(null);
+        },
+      };
+      await TestBed.configureTestingModule({
+        imports: [AppComponent],
+        providers: [
+          provideRouter(APP_ROUTES),
+          { provide: HeroIconService, useValue: { initialize: async () => {}, unitIdFor: () => null, iconUrl: () => '', framedIconUrl: () => '', lowestAscensionFor: () => 'epic', factionFor: () => null, classFor: () => null } },
+          { provide: UserDataService, useValue: { configured: false } },
+          { provide: AuthService, useValue: authMock },
+        ],
+      }).compileComponents();
+
+      const fixture = TestBed.createComponent(AppComponent);
+      const store = TestBed.inject(LineupsStore);
+      const refreshSpy = spyOn(store, 'refreshInBackground').and.resolveTo();
+      fixture.detectChanges();
+
+      window.dispatchEvent(new Event('focus'));
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+      const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+      try {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(refreshSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        if (originalVisibility) {
+          Object.defineProperty(document, 'visibilityState', originalVisibility);
+        } else {
+          delete (document as unknown as Record<string, unknown>)['visibilityState'];
+        }
+      }
+
+      fixture.destroy();
+    });
   });
 
   it('preserves per-set edits in multi-lineup queue and submits selected lineups sequentially', async () => {

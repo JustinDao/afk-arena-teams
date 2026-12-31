@@ -61,6 +61,7 @@ const STORAGE_KEYS = {
 
 type LineupSortOrder = 'votes' | 'fewest' | 'new';
 const VALID_SORT_ORDERS = new Set<LineupSortOrder>(['votes', 'fewest', 'new']);
+export const BACKGROUND_REFRESH_MIN_INTERVAL_MS = 5_000;
 
 function isUnderInvestment(
   have: NonNullable<ReturnType<typeof parseInvestment>>,
@@ -122,6 +123,18 @@ export class LineupsStore {
   private privateDataUserId: string | null | undefined;
   private collectionsUserId: string | null | undefined;
   private rosterSaveQueue: Promise<void> = Promise.resolve();
+  private backgroundRefreshPromise: Promise<void> | null = null;
+  private lastBackendRefreshAt = 0;
+  private rosterMutationVersion = 0;
+  private pendingRosterSaves = 0;
+  private petRosterMutationVersion = 0;
+  private pendingPetRosterSaves = 0;
+  private heroLevelMutationVersion = 0;
+  private pendingHeroLevelSaves = 0;
+  private collectionsMutationVersion = 0;
+  private pendingCollectionSaves = 0;
+  private votesMutationVersion = 0;
+  private pendingVoteSaves = 0;
   private readonly rosterDetailsLoadingSignal = signal(false);
   private readonly collectionsLoadingSignal = signal(false);
   private readonly collectionCatalogLoadingSignal = signal(false);
@@ -227,6 +240,7 @@ export class LineupsStore {
     this.backendUserId = userId;
     const loadId = ++this.backendLoadId;
     this.activeUser = user;
+    this.lastBackendRefreshAt = 0;
     this.rosterDetailsLoadingSignal.set(false);
     this.collectionsLoadingSignal.set(false);
     this.privateDataUserId = null;
@@ -268,6 +282,7 @@ export class LineupsStore {
         this.collectionsSignal.set([]);
         this.votesSignal.set(new Set());
       }
+      this.lastBackendRefreshAt = Date.now();
     } catch (error) {
       if (loadId !== this.backendLoadId) return;
       this.reportBackendError(error, 'Could not load account data.');
@@ -332,6 +347,119 @@ export class LineupsStore {
     }
   }
 
+  async refreshInBackground(options?: {
+    readonly minIntervalMs?: number;
+    readonly includeRosterDetails?: boolean;
+    readonly includeCollections?: boolean;
+  }): Promise<void> {
+    if (!this.data.configured || !this.backendReadySignal()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (this.backgroundRefreshPromise) return this.backgroundRefreshPromise;
+
+    const minIntervalMs = options?.minIntervalMs ?? BACKGROUND_REFRESH_MIN_INTERVAL_MS;
+    if (minIntervalMs > 0 && Date.now() - this.lastBackendRefreshAt < minIntervalMs) return;
+
+    const loadId = this.backendLoadId;
+    const user = this.activeUser;
+    const userId = user?.id ?? null;
+    const shouldRefreshRosterDetails = Boolean(
+      user && (this.privateDataUserId === user.id || options?.includeRosterDetails) && !this.rosterDetailsLoadingSignal(),
+    );
+    const shouldRefreshCollections = Boolean(
+      user && (this.collectionsUserId === user.id || options?.includeCollections) && !this.collectionsLoadingSignal(),
+    );
+    const shouldRefreshCollectionCatalog =
+      (this.collectionCatalogLoaded || Boolean(options?.includeCollections)) && !this.collectionCatalogLoadingSignal();
+
+    const rosterVersion = this.rosterMutationVersion;
+    const petRosterVersion = this.petRosterMutationVersion;
+    const heroLevelVersion = this.heroLevelMutationVersion;
+    const collectionsVersion = this.collectionsMutationVersion;
+    const votesVersion = this.votesMutationVersion;
+
+    const task = (async () => {
+      try {
+        const [
+          reference,
+          submissions,
+          roster,
+          votes,
+          petRoster,
+          heroLevel,
+          collections,
+          collectionCatalogData,
+        ] = await Promise.all([
+          this.data.loadReferenceData(),
+          this.data.loadSubmissions(),
+          user ? this.data.loadRoster() : Promise.resolve(null),
+          user ? this.data.loadVotes(user.id) : Promise.resolve(null),
+          shouldRefreshRosterDetails ? this.data.loadPetRoster() : Promise.resolve(null),
+          shouldRefreshRosterDetails ? this.data.loadHeroLevel() : Promise.resolve(null),
+          shouldRefreshCollections ? this.data.loadCollections() : Promise.resolve(null),
+          shouldRefreshCollectionCatalog ? this.data.loadCollectionCatalog() : Promise.resolve(null),
+        ]);
+
+        if (loadId !== this.backendLoadId || (this.activeUser?.id ?? null) !== userId) return;
+
+        if (reference.modes.length > 0 && reference.heroes.length > 0) {
+          this.modesSignal.set(reference.modes);
+          this.heroesSignal.set([...reference.heroes].sort((a, b) => displayHeroName(a).localeCompare(displayHeroName(b))));
+          this.petsSignal.set(reference.pets);
+          if (!reference.modes.some((mode) => mode.slug === this.modeSignal())) {
+            this.modeSignal.set(reference.modes[0].slug);
+          }
+        }
+
+        this.submissionsSignal.set(submissions);
+
+        if (collectionCatalogData) {
+          this.collectionCatalogSignal.set(collectionCatalogData.catalog);
+          this.collectionNodeStatsSignal.set(collectionCatalogData.nodeStats);
+          this.collectionCatalogLoaded = true;
+        }
+
+        if (user) {
+          if (roster !== null && this.pendingRosterSaves === 0 && this.rosterMutationVersion === rosterVersion) {
+            this.rosterSignal.set(roster);
+          }
+          if (votes !== null && this.pendingVoteSaves === 0 && this.votesMutationVersion === votesVersion) {
+            this.votesSignal.set(new Set(votes));
+          }
+          if (shouldRefreshRosterDetails) {
+            if (petRoster !== null && this.pendingPetRosterSaves === 0 && this.petRosterMutationVersion === petRosterVersion) {
+              this.petRosterSignal.set(petRoster);
+            }
+            if (this.pendingHeroLevelSaves === 0 && this.heroLevelMutationVersion === heroLevelVersion) {
+              this.heroLevelSignal.set(heroLevel);
+            }
+            this.privateDataUserId = user.id;
+          }
+          if (shouldRefreshCollections) {
+            if (collections !== null && this.pendingCollectionSaves === 0 && this.collectionsMutationVersion === collectionsVersion) {
+              this.collectionsSignal.set(collections);
+            }
+            this.collectionsUserId = user.id;
+          }
+        }
+
+        this.backendErrorSignal.set(null);
+        this.lastBackendRefreshAt = Date.now();
+      } catch (error) {
+        if (loadId !== this.backendLoadId) return;
+        console.warn('Background data refresh failed; keeping cached data.', error);
+      }
+    })();
+
+    this.backgroundRefreshPromise = task;
+    try {
+      await task;
+    } finally {
+      if (this.backgroundRefreshPromise === task) {
+        this.backgroundRefreshPromise = null;
+      }
+    }
+  }
+
   setMode(slug: string): void {
     this.getMode(slug);
     this.modeSignal.set(slug);
@@ -385,13 +513,18 @@ export class LineupsStore {
         this.showToast('Sign in to vote on lineups.');
         return;
       }
+      this.votesMutationVersion++;
+      this.pendingVoteSaves++;
       void this.data.toggleVote(id).then(async (voted) => {
         const votes = new Set(this.votesSignal());
         if (voted) votes.add(id);
         else votes.delete(id);
         this.votesSignal.set(votes);
         this.submissionsSignal.set(await this.data.loadSubmissions());
-      }).catch((error: unknown) => this.reportBackendError(error, 'Could not save your vote.'));
+      }).catch((error: unknown) => this.reportBackendError(error, 'Could not save your vote.'))
+        .finally(() => {
+          this.pendingVoteSaves--;
+        });
       return;
     }
     const votes = new Set(this.votesSignal());
@@ -426,6 +559,7 @@ export class LineupsStore {
 
   setHeroLevel(value: number | null): void {
     const level = value !== null && Number.isInteger(value) && value >= 1 && value <= 32767 ? value : null;
+    this.heroLevelMutationVersion++;
     this.heroLevelSignal.set(level);
     if (!this.data.configured) this.writeStorage(STORAGE_KEYS.heroLevel, level);
     if (this.activeUser) void this.persistHeroLevel();
@@ -556,6 +690,8 @@ export class LineupsStore {
   }
 
   async saveCollection(collection: CollectionInventoryItem | Omit<CollectionInventoryItem, 'id'>): Promise<boolean> {
+    this.collectionsMutationVersion++;
+    this.pendingCollectionSaves++;
     try {
       const saved = await this.data.saveCollection(collection);
       this.collectionsSignal.update((items) => {
@@ -567,10 +703,14 @@ export class LineupsStore {
     } catch (error) {
       this.reportBackendError(error, 'Could not save collection.');
       return false;
+    } finally {
+      this.pendingCollectionSaves--;
     }
   }
 
   async deleteCollection(id: string): Promise<boolean> {
+    this.collectionsMutationVersion++;
+    this.pendingCollectionSaves++;
     try {
       await this.data.deleteCollection(id);
       this.collectionsSignal.update((items) => items.filter((item) => item.id !== id));
@@ -579,6 +719,8 @@ export class LineupsStore {
     } catch (error) {
       this.reportBackendError(error, 'Could not delete collection.');
       return false;
+    } finally {
+      this.pendingCollectionSaves--;
     }
   }
 
@@ -1656,37 +1798,48 @@ export class LineupsStore {
   }
 
   private saveRoster(roster: Record<string, RosterEntry>): void {
+    this.rosterMutationVersion++;
     if (!this.data.configured) this.writeStorage(STORAGE_KEYS.roster, roster);
   }
 
   private savePetRoster(roster: Record<string, PetRosterEntry>): void {
+    this.petRosterMutationVersion++;
     this.petRosterSignal.set(roster);
     if (!this.data.configured) this.writeStorage(STORAGE_KEYS.pets, roster);
   }
 
   private persistRoster(): void {
+    this.pendingRosterSaves++;
     this.rosterSaveQueue = this.rosterSaveQueue.then(async () => {
       try {
         await this.data.replaceRoster(this.rosterSignal());
       } catch (error) {
         this.reportBackendError(error, 'Could not save your hero roster.');
+      } finally {
+        this.pendingRosterSaves--;
       }
     });
   }
 
   private async persistPetRoster(): Promise<void> {
+    this.pendingPetRosterSaves++;
     try {
       await this.data.replacePetRoster(this.petRosterSignal());
     } catch (error) {
       this.reportBackendError(error, 'Could not save your pet roster.');
+    } finally {
+      this.pendingPetRosterSaves--;
     }
   }
 
   private async persistHeroLevel(): Promise<void> {
+    this.pendingHeroLevelSaves++;
     try {
       await this.data.saveHeroLevel(this.heroLevelSignal());
     } catch (error) {
       this.reportBackendError(error, 'Could not save your hero level.');
+    } finally {
+      this.pendingHeroLevelSaves--;
     }
   }
 

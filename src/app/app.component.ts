@@ -164,8 +164,26 @@ export class AppComponent {
   private async initializePageData(user: User | null): Promise<void> {
     await this.store.initializeBackend(user);
     const path = this.routePath();
-    if (path.startsWith('roster') || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2') || path.endsWith('/recommended')) await this.store.loadRosterDetails();
-    if (path === 'roster/collections' || path === 'submit' || path.startsWith('recommendations') || path.startsWith('lineup-recommender') || path.startsWith('recommender-v2') || path.endsWith('/recommended')) await this.store.loadCollections();
+    if (this.routeNeedsRosterDetails(path)) await this.store.loadRosterDetails();
+    if (this.routeNeedsCollections(path)) await this.store.loadCollections();
+  }
+
+  private routeNeedsRosterDetails(path: string): boolean {
+    return path.startsWith('roster')
+      || path.startsWith('recommendations')
+      || path.startsWith('lineup-recommender')
+      || path.startsWith('recommender-v2')
+      || path.endsWith('/recommended');
+  }
+
+  private routeNeedsCollections(path: string): boolean {
+    return path === 'roster/collections'
+      || path === 'submit'
+      || path.startsWith('submit/')
+      || path.startsWith('recommendations')
+      || path.startsWith('lineup-recommender')
+      || path.startsWith('recommender-v2')
+      || path.endsWith('/recommended');
   }
 
   private isStandalonePage(path: string): boolean {
@@ -225,6 +243,29 @@ export class AppComponent {
 
   onBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) this.closeAccount();
+  }
+
+  @HostListener('document:visibilitychange')
+  onVisibilityChange(): void {
+    if (document.visibilityState === 'visible') {
+      this.refetchOnFocus();
+    }
+  }
+
+  @HostListener('window:focus')
+  onWindowFocus(): void {
+    if (document.visibilityState !== 'hidden') {
+      this.refetchOnFocus();
+    }
+  }
+
+  private refetchOnFocus(): void {
+    void this.heroIcons.initialize();
+    const path = this.routePath();
+    void this.store.refreshInBackground({
+      includeRosterDetails: this.routeNeedsRosterDetails(path),
+      includeCollections: this.routeNeedsCollections(path),
+    });
   }
 
   @HostListener('document:keydown.escape')
