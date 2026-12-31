@@ -287,12 +287,13 @@ export const MODES: readonly ModeConfig[] = [
     name: 'Nightmare Corridor',
     targetLabel: 'Cycle anchor (6th boss)',
     targetAll: 'All cycles',
-    targets: ['Netherspinner', 'Infernal Overlord', 'Soulchain Knight', 'Plaguebound Knight'],
+    targets: ['Netherspinner', 'Infernal Overlord', 'Soulchain Knight', 'Plaguebound Knight', 'Demonic Nemora (Illusory Mirage)'],
     targetSlugs: {
       Netherspinner: 'netherspinner',
       'Infernal Overlord': 'infernal-overlord',
       'Soulchain Knight': 'soulchain-knight',
       'Plaguebound Knight': 'plaguebound-knight',
+      'Demonic Nemora (Illusory Mirage)': 'demonic-nemora-illusory-mirage',
     },
     targetFormations: {
       Netherspinner: [
@@ -326,6 +327,14 @@ export const MODES: readonly ModeConfig[] = [
         { key: 'infernal-overlord', label: 'Infernal Overlord' },
         { key: 'soulchain-knight', label: 'Soulchain Knight' },
         { key: 'plaguebound-knight', label: 'Plaguebound Knight' },
+      ],
+      'Demonic Nemora (Illusory Mirage)': [
+        { key: 'ashen-prophet', label: 'Ashen Prophet' },
+        { key: 'mirror-demon', label: 'Mirror Demon' },
+        { key: 'infernal-overlord', label: 'Infernal Overlord' },
+        { key: 'soulchain-knight', label: 'Soulchain Knight' },
+        { key: 'plaguebound-knight', label: 'Plaguebound Knight' },
+        { key: 'demonic-nemora-illusory-mirage', label: 'Demonic Nemora (Illusory Mirage)' },
       ],
     },
     rules: 'Six teams, one for each boss in the cycle. Select the cycle by its 6th boss. Only Resonating Crystal heroes and up to one mercenary across the lineup.',
