@@ -1678,6 +1678,7 @@ export function recommendLineupOptionsForMode(
 
   const results: LineupRecommendationResult[] = [first];
   const seenSigs = new Set<string>([lineupSignature(first)]);
+  const excludedHeroes = [...(input.excludedHeroIds ?? [])];
   const excludedMercs = [...(input.excludedMercHeroIds ?? [])];
   const excludedComps = [...(input.excludedCompKeys ?? [])];
 
@@ -1685,14 +1686,33 @@ export function recommendLineupOptionsForMode(
     const prev = results[results.length - 1];
     let candidate: LineupRecommendationResult | null = null;
 
-    // 1. If the previous option used a merc, try excluding that merc hero next.
+    // 1. If the previous option used a merc, exclude that merc hero next.
+    // When the merc'd hero was *missing* (unowned), also exclude them from the comp pool so
+    // Options 2/3 route around them instead of keeping them as a missing hero — falling back
+    // to merc-only exclusion only if removing them would leave an extra empty slot.
     if (prev.merc && !excludedMercs.includes(prev.merc.heroId)) {
       excludedMercs.push(prev.merc.heroId);
-      candidate = recommendLineupForMode({
-        ...input,
-        excludedMercHeroIds: excludedMercs,
-        excludedCompKeys: excludedComps,
-      });
+      if (prev.merc.reason === 'missing' && !excludedHeroes.includes(prev.merc.heroId)) {
+        const nextExcludedHeroes = [...excludedHeroes, prev.merc.heroId];
+        const withoutHero = recommendLineupForMode({
+          ...input,
+          excludedHeroIds: nextExcludedHeroes,
+          excludedMercHeroIds: excludedMercs,
+          excludedCompKeys: excludedComps,
+        });
+        if (withoutHero.teams.length > 0 && withoutHero.emptySlots.length <= first.emptySlots.length) {
+          excludedHeroes.push(prev.merc.heroId);
+          candidate = withoutHero;
+        }
+      }
+      if (!candidate) {
+        candidate = recommendLineupForMode({
+          ...input,
+          excludedHeroIds: excludedHeroes,
+          excludedMercHeroIds: excludedMercs,
+          excludedCompKeys: excludedComps,
+        });
+      }
     } else {
       // 2. Otherwise diversify by rotating out the top-scoring comp from the previous option.
       const pivotTeam = [...prev.teams]
@@ -1708,6 +1728,7 @@ export function recommendLineupOptionsForMode(
       excludedComps.push(pivotKey);
       candidate = recommendLineupForMode({
         ...input,
+        excludedHeroIds: excludedHeroes,
         excludedMercHeroIds: excludedMercs,
         excludedCompKeys: excludedComps,
       });

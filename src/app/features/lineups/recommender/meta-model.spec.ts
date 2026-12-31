@@ -8,7 +8,7 @@ import {
   Submission,
 } from '../models';
 import { computeInvestmentRecommendationsV2 } from './investment-recommender-v2';
-import { recommendLineupForMode } from './lineup-recommender';
+import { recommendLineupForMode, recommendLineupOptionsForMode } from './lineup-recommender';
 import { buildInvestmentModel } from './meta-model';
 
 describe('Recommender V2 consensus modeling', () => {
@@ -1101,5 +1101,83 @@ describe('Recommender V2 consensus modeling', () => {
     // Second non-empty tier (similar kit) is also included right after the first tier.
     expect(slotSame?.suggestedSubstitutes[1]?.heroId).toBe(258);
     expect(slotSame?.suggestedSubstitutes[1]?.reason).toContain('similar kit');
+  });
+
+  it('excludes an unowned merc hero from Option 2 comps instead of leaving them missing', () => {
+    const crMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'cursed-realm',
+      name: 'Cursed Realm',
+      targets: ['Kane'],
+      variable: undefined,
+      mercMax: 1,
+      uniqueAcross: true,
+      formations: [{ key: 'boss', label: 'Boss' }],
+    };
+    const testHeroes: Hero[] = [
+      { id: 1, name: 'Severin (Highborn)', faction: 'Draconis', class: 'Ranger', isAwakened: false },
+      { id: 2, name: 'Alt Carry', faction: 'Celestial', class: 'Mage', isAwakened: false },
+      { id: 3, name: 'Sup A', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 4, name: 'Sup B', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 5, name: 'Sup C', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 6, name: 'Sup D', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (hids: number[], damage: number) => ({
+      key: 'boss',
+      label: 'Boss',
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      damage,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    // Comp A (higher damage, 3 submissions) requires Severin (#1, unowned).
+    // Comp B (lower damage, 1 submission) uses Alt Carry (#2, owned).
+    const submissions: Submission[] = [
+      { id: 1001, mode: 'cursed-realm', target: 'Kane', up: 40, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm([1, 3, 4, 5, 6], 60)] },
+      { id: 1002, mode: 'cursed-realm', target: 'Kane', up: 40, days: 1, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm([1, 3, 4, 5, 6], 60)] },
+      { id: 1003, mode: 'cursed-realm', target: 'Kane', up: 40, days: 1, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm([1, 3, 4, 5, 6], 60)] },
+      { id: 1004, mode: 'cursed-realm', target: 'Kane', up: 5, days: 2, result: {}, notes: '', by: 'd', heroLevel: null, forms: [mkForm([2, 3, 4, 5, 6], 35)] },
+    ];
+    const roster: Record<string, RosterEntry> = {
+      2: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      5: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      6: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    const options = recommendLineupOptionsForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: true,
+      submissions,
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    }, 2);
+
+    expect(options.length).toBe(2);
+    // Option 1 mercs Severin (#1).
+    expect(options[0].merc?.heroId).toBe(1);
+    // Option 2 routes around Severin completely instead of leaving #1 missing.
+    expect(options[1].missingHeroCount).toBe(0);
+    expect(options[1].teams[0].heroes.some((h) => h.pick.hid === 1)).toBeFalse();
+    expect(options[1].teams[0].heroes.some((h) => h.pick.hid === 2)).toBeTrue();
   });
 });
