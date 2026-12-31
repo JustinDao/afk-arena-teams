@@ -1237,6 +1237,23 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     const coreOthers = new Set(teamHeroIds.filter((id) => id !== missingHeroId));
     if (coreOthers.size < 3) return [];
 
+    // Collect candidates from the first non-empty tier AND the next non-empty tier (deduplicated, max 4 total).
+    const collected: SuggestedHeroSubstitute[] = [];
+    const seenHeroIds = new Set<number>();
+    let matchedTiers = 0;
+
+    const addTierResults = (items: readonly SuggestedHeroSubstitute[], limit = 2): boolean => {
+      const fresh = items.filter((item) => !seenHeroIds.has(item.heroId)).slice(0, limit);
+      if (fresh.length === 0) return false;
+      for (const item of fresh) {
+        if (collected.length >= 4) break;
+        seenHeroIds.add(item.heroId);
+        collected.push(item);
+      }
+      matchedTiers += 1;
+      return matchedTiers >= 2 || collected.length >= 4;
+    };
+
     // 1. Author-tested per-hero substitutes directly from the guide.
     if (guideSubIds && guideSubIds.length > 0) {
       const fromGuide = guideSubIds
@@ -1263,7 +1280,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             reason: 'Guide sub',
           };
         });
-      if (fromGuide.length > 0) return fromGuide;
+      if (addTierResults(fromGuide, 3)) return collected;
     }
 
     const score4SamePet = new Map<number, number>();
@@ -1320,6 +1337,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       reason: string,
     ): readonly SuggestedHeroSubstitute[] =>
       [...bucket.entries()]
+        .filter(([heroId]) => !seenHeroIds.has(heroId))
         .sort(
           (a, b) =>
             (b[1] + positionTieBreakerBonus(b[0], targetPos, positionProfiles) * 0.1)
@@ -1337,16 +1355,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         });
 
     // 2. 4/4 same teammates + same pet
-    const from4Pet = rankOverlapBucket(score4SamePet, 4, '4/4 same teammates + pet');
-    if (from4Pet.length > 0) return from4Pet;
+    if (addTierResults(rankOverlapBucket(score4SamePet, 4, '4/4 same teammates + pet'))) return collected;
 
     // 3. 4/4 same teammates
-    const from4 = rankOverlapBucket(score4AnyPet, 4, '4/4 same teammates');
-    if (from4.length > 0) return from4;
+    if (addTierResults(rankOverlapBucket(score4AnyPet, 4, '4/4 same teammates'))) return collected;
 
     // 4. 3/4 same teammates + same pet
-    const from3Pet = rankOverlapBucket(score3SamePet, 3, '3/4 same teammates + pet');
-    if (from3Pet.length > 0) return from3Pet;
+    if (addTierResults(rankOverlapBucket(score3SamePet, 3, '3/4 same teammates + pet'))) return collected;
 
     // 5. Investment-tiered skill/trait similarity (only owned, unused, meta-viable heroes in this mode).
     const skillMatches = HERO_SKILL_SIMILARITY[missingHeroId];
@@ -1356,6 +1371,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         .map((m) => ({ match: m, effSim: tieredSkillSim(m, roster[m.hid]) }))
         .filter(({ match: m, effSim }) => {
           if (effSim < 0.45) return false;
+          if (seenHeroIds.has(m.hid)) return false;
           if (m.hid === missingHeroId || coreOthers.has(m.hid)) return false;
           if (excludedHeroSet.has(m.hid)) return false;
           if (!roster[m.hid]) return false;
@@ -1385,12 +1401,11 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             reason: traitText ? `similar kit (${traitText})` : 'similar skill kit',
           };
         });
-      if (fromTraits.length > 0) return fromTraits;
+      if (addTierResults(fromTraits)) return collected;
     }
 
     // 6. 3/4 same teammates (different pet)
-    const from3 = rankOverlapBucket(score3AnyPet, 3, '3/4 same teammates');
-    if (from3.length > 0) return from3;
+    if (addTierResults(rankOverlapBucket(score3AnyPet, 3, '3/4 same teammates'))) return collected;
 
     // 7. 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode,
     // gently re-ranked by tiered skill similarity and owned build quality.
@@ -1398,6 +1413,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     if (swaps && swaps.size > 0) {
       const fromSwaps = [...swaps.entries()]
         .filter(([candidateId]) => {
+          if (seenHeroIds.has(candidateId)) return false;
           if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
           if (excludedHeroSet.has(candidateId)) return false;
           if (!roster[candidateId]) return false;
@@ -1421,11 +1437,12 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             reason: `alt in other ${curModeTag} comps`,
           };
         });
-      if (fromSwaps.length > 0) return fromSwaps;
+      if (addTierResults(fromSwaps)) return collected;
     }
 
     // 8. Final fallback: 2/4 core teammate overlap in this mode.
     const fromDuo = [...scoreByDuoSubHero.entries()]
+      .filter(([heroId]) => !seenHeroIds.has(heroId))
       .sort((a, b) => {
         const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
         const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
@@ -1443,9 +1460,9 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           reason: '2/4 same teammates',
         };
       });
-    if (fromDuo.length > 0) return fromDuo;
+    addTierResults(fromDuo);
 
-    return [];
+    return collected;
   };
 
   const teams: RecommendedTeam[] = chosenCandidates.map((cand, teamIdx) => {

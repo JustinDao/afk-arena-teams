@@ -1098,5 +1098,8 @@ describe('Recommender V2 consensus modeling', () => {
     const slotSame = recSamePet.teams[0]?.heroes.find((h) => h.pick.hid === 262);
     expect(slotSame?.suggestedSubstitutes[0]?.heroId).toBe(910);
     expect(slotSame?.suggestedSubstitutes[0]?.reason).toBe('3/4 same teammates + pet');
+    // Second non-empty tier (similar kit) is also included right after the first tier.
+    expect(slotSame?.suggestedSubstitutes[1]?.heroId).toBe(258);
+    expect(slotSame?.suggestedSubstitutes[1]?.reason).toContain('similar kit');
   });
 });
