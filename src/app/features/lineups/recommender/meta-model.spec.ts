@@ -995,4 +995,108 @@ describe('Recommender V2 consensus modeling', () => {
     const slot30930 = rec30930.teams[0]?.heroes.find((h) => h.pick.hid === 262);
     expect(slot30930?.suggestedSubstitutes[0]?.heroId).toBe(258);
   });
+
+  it('orders substitute tiers as 3/4+pet > similar kit > 3/4 (different pet)', () => {
+    const tsMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'treasure-scramble',
+      name: 'Treasure Scramble',
+      targets: ['Fountain'],
+      variable: { min: 1, max: 7, default: 1 },
+      uniqueAcross: true,
+    };
+    const testHeroes: Hero[] = [
+      { id: 262, name: 'Hestia', faction: 'Dimensional', class: 'Support', isAwakened: false },
+      { id: 258, name: 'Theowyn (Awakened)', faction: 'Graveborn', class: 'Support', isAwakened: true },
+      { id: 901, name: 'Ally 1', faction: 'Celestial', class: 'Warrior', isAwakened: false },
+      { id: 902, name: 'Ally 2', faction: 'Celestial', class: 'Tank', isAwakened: false },
+      { id: 903, name: 'Ally 3', faction: 'Celestial', class: 'Mage', isAwakened: false },
+      { id: 904, name: 'Ally 4', faction: 'Celestial', class: 'Ranger', isAwakened: false },
+      { id: 910, name: 'Overlap Hero', faction: 'Lightbearer', class: 'Tank', isAwakened: false },
+      { id: 911, name: 'Filler A', faction: 'Lightbearer', class: 'Mage', isAwakened: false },
+      { id: 912, name: 'Filler B', faction: 'Lightbearer', class: 'Ranger', isAwakened: false },
+      { id: 913, name: 'Filler C', faction: 'Lightbearer', class: 'Warrior', isAwakened: false },
+      { id: 914, name: 'Filler D', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [
+      { id: 1, name: 'Pet 1', kind: 'standard' },
+      { id: 2, name: 'Pet 2', kind: 'standard' },
+    ];
+    const mkForm = (key: string, petId: number, hids: number[]) => ({
+      key,
+      label: key,
+      beast: `Pet ${petId}`,
+      petId,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    const roster: Record<string, RosterEntry> = {
+      258: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      901: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      902: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      903: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      904: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      910: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    // Case 1: 3/4 overlap (#910) with DIFFERENT pet (Pet 2 vs Pet 1) -> similar kit (#258) wins over 3/4 different pet!
+    const subsDiffPet: Submission[] = [
+      { id: 901, mode: 'treasure-scramble', target: 'Fountain', up: 20, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm('t1', 1, [262, 901, 902, 903, 904])] },
+      { id: 902, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm('t1', 2, [910, 901, 902, 903, 911])] },
+      { id: 903, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm('t1', 2, [258, 911, 912, 913, 914])] },
+      { id: 904, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'd', heroLevel: null, forms: [mkForm('t1', 2, [258, 911, 912, 913, 914])] },
+    ];
+    const recDiffPet = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: subsDiffPet,
+      roster,
+      petRoster: { 1: { level: 18 }, 2: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    const slotDiff = recDiffPet.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(slotDiff?.suggestedSubstitutes[0]?.heroId).toBe(258);
+    expect(slotDiff?.suggestedSubstitutes[0]?.reason).toContain('similar kit');
+
+    // Case 2: 3/4 overlap (#910) with SAME pet (Pet 1) -> 3/4 + pet (#910) wins over similar kit (#258)!
+    const subsSamePet: Submission[] = [
+      { id: 901, mode: 'treasure-scramble', target: 'Fountain', up: 20, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm('t1', 1, [262, 901, 902, 903, 904])] },
+      { id: 902, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm('t1', 1, [910, 901, 902, 903, 911])] },
+      { id: 903, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm('t1', 2, [258, 911, 912, 913, 914])] },
+      { id: 904, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'd', heroLevel: null, forms: [mkForm('t1', 2, [258, 911, 912, 913, 914])] },
+    ];
+    const recSamePet = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions: subsSamePet,
+      roster,
+      petRoster: { 1: { level: 18 }, 2: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    const slotSame = recSamePet.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(slotSame?.suggestedSubstitutes[0]?.heroId).toBe(910);
+    expect(slotSame?.suggestedSubstitutes[0]?.reason).toBe('3/4 same teammates + pet');
+  });
 });

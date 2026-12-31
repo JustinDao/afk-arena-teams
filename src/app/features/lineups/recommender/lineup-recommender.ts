@@ -1231,12 +1231,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     missingHeroId: number,
     slotKey: string,
     targetPos: number,
+    targetPetId: number | null,
     guideSubIds?: readonly number[],
   ): readonly SuggestedHeroSubstitute[] => {
     const coreOthers = new Set(teamHeroIds.filter((id) => id !== missingHeroId));
     if (coreOthers.size < 3) return [];
 
-    // Tier 0 (#1 priority): Author-tested per-hero substitutes directly from the guide.
+    // 1. Author-tested per-hero substitutes directly from the guide.
     if (guideSubIds && guideSubIds.length > 0) {
       const fromGuide = guideSubIds
         .filter((candidateId) => {
@@ -1265,7 +1266,10 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       if (fromGuide.length > 0) return fromGuide;
     }
 
-    const scoreBySubHero = new Map<number, { score: number; bestOverlap: number }>();
+    const score4SamePet = new Map<number, number>();
+    const score4AnyPet = new Map<number, number>();
+    const score3SamePet = new Map<number, number>();
+    const score3AnyPet = new Map<number, number>();
     const scoreByDuoSubHero = new Map<number, { score: number; bestOverlap: number }>();
 
     for (const { sub, form } of modeFormations) {
@@ -1277,11 +1281,11 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       }
       if (overlap < 2) continue;
 
+      const samePet = targetPetId !== null && form.petId !== null && form.petId === targetPetId;
       const sameTargetBonus = sub.target === target ? 2.5 : 1.0;
       const sameSlotBonus = (form.parentSlotKey ?? form.key) === slotKey ? 2.0 : 1.0;
       const overlapWeight = overlap === 4 ? 10 : overlap === 3 ? 3 : 1;
       const baseWeight = overlapWeight * sameTargetBonus * sameSlotBonus * (1 + Math.log1p(Math.max(0, sub.up)));
-      const bucket = overlap >= 3 ? scoreBySubHero : scoreByDuoSubHero;
 
       for (const candidateId of fIds) {
         if (coreOthers.has(candidateId)) continue;
@@ -1290,97 +1294,65 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
         if (!roster[candidateId]) continue;
         if (uniqueAcross && usedInLineup.has(candidateId)) continue;
 
-        const prev = bucket.get(candidateId);
-        if (!prev) {
-          bucket.set(candidateId, { score: baseWeight, bestOverlap: overlap });
+        if (overlap === 4) {
+          const targetMap = samePet ? score4SamePet : score4AnyPet;
+          targetMap.set(candidateId, (targetMap.get(candidateId) ?? 0) + baseWeight);
+        } else if (overlap === 3) {
+          const targetMap = samePet ? score3SamePet : score3AnyPet;
+          targetMap.set(candidateId, (targetMap.get(candidateId) ?? 0) + baseWeight);
         } else {
-          bucket.set(candidateId, {
-            score: prev.score + baseWeight,
-            bestOverlap: Math.max(prev.bestOverlap, overlap),
-          });
+          const prev = scoreByDuoSubHero.get(candidateId);
+          if (!prev) {
+            scoreByDuoSubHero.set(candidateId, { score: baseWeight, bestOverlap: overlap });
+          } else {
+            scoreByDuoSubHero.set(candidateId, {
+              score: prev.score + baseWeight,
+              bestOverlap: Math.max(prev.bestOverlap, overlap),
+            });
+          }
         }
       }
     }
 
-    // Tier 1: 4/4 or 3/4 core teammate overlap in this mode (with gentle combat position tie-breaker).
-    const fromCore = [...scoreBySubHero.entries()]
-      .sort((a, b) =>
-        b[1].bestOverlap - a[1].bestOverlap
-        || (b[1].score + positionTieBreakerBonus(b[0], targetPos, positionProfiles) * 0.1)
-          - (a[1].score + positionTieBreakerBonus(a[0], targetPos, positionProfiles) * 0.1),
-      )
-      .slice(0, 2)
-      .map(([heroId, info]) => {
-        const meta = heroById.get(heroId);
-        return {
-          heroId,
-          heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
-          overlapCount: info.bestOverlap,
-          reason: `${info.bestOverlap}/4 same teammates`,
-        };
-      });
-
-    if (fromCore.length > 0) return fromCore;
-
-    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode,
-    // gently re-ranked by tiered skill similarity and owned build quality.
-    const swaps = swapGraph.get(missingHeroId);
-    if (swaps && swaps.size > 0) {
-      const fromSwaps = [...swaps.entries()]
-        .filter(([candidateId]) => {
-          if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
-          if (excludedHeroSet.has(candidateId)) return false;
-          if (!roster[candidateId]) return false;
-          if (uniqueAcross && usedInLineup.has(candidateId)) return false;
-          return true;
-        })
-        .sort((a, b) => {
-          const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
-          const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
-          const scoreA = a[1] * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
-          const scoreB = b[1] * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
-          return scoreB - scoreA;
-        })
+    const rankOverlapBucket = (
+      bucket: ReadonlyMap<number, number>,
+      overlapCount: number,
+      reason: string,
+    ): readonly SuggestedHeroSubstitute[] =>
+      [...bucket.entries()]
+        .sort(
+          (a, b) =>
+            (b[1] + positionTieBreakerBonus(b[0], targetPos, positionProfiles) * 0.1)
+            - (a[1] + positionTieBreakerBonus(a[0], targetPos, positionProfiles) * 0.1),
+        )
         .slice(0, 2)
         .map(([heroId]) => {
           const meta = heroById.get(heroId);
           return {
             heroId,
             heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
-            overlapCount: 0,
-            reason: `alt in other ${curModeTag} comps`,
+            overlapCount,
+            reason,
           };
         });
-      if (fromSwaps.length > 0) return fromSwaps;
-    }
 
-    // Tier 3: 2/4 core teammate overlap in this mode (re-ranked with tiered skill similarity & owned build).
-    const fromDuo = [...scoreByDuoSubHero.entries()]
-      .sort((a, b) => {
-        const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
-        const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
-        const scoreA = a[1].score * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
-        const scoreB = b[1].score * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
-        return scoreB - scoreA;
-      })
-      .slice(0, 2)
-      .map(([heroId, info]) => {
-        const meta = heroById.get(heroId);
-        return {
-          heroId,
-          heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
-          overlapCount: info.bestOverlap,
-          reason: '2/4 same teammates',
-        };
-      });
-    if (fromDuo.length > 0) return fromDuo;
+    // 2. 4/4 same teammates + same pet
+    const from4Pet = rankOverlapBucket(score4SamePet, 4, '4/4 same teammates + pet');
+    if (from4Pet.length > 0) return from4Pet;
 
-    // Tier 4: Investment-tiered skill-profile similarity fallback (only owned, unused, meta-viable heroes in this mode).
+    // 3. 4/4 same teammates
+    const from4 = rankOverlapBucket(score4AnyPet, 4, '4/4 same teammates');
+    if (from4.length > 0) return from4;
+
+    // 4. 3/4 same teammates + same pet
+    const from3Pet = rankOverlapBucket(score3SamePet, 3, '3/4 same teammates + pet');
+    if (from3Pet.length > 0) return from3Pet;
+
+    // 5. Investment-tiered skill/trait similarity (only owned, unused, meta-viable heroes in this mode).
     const skillMatches = HERO_SKILL_SIMILARITY[missingHeroId];
     if (skillMatches && skillMatches.length > 0) {
       const targetFront = targetPos <= 1;
-
-      return skillMatches
+      const fromTraits = skillMatches
         .map((m) => ({ match: m, effSim: tieredSkillSim(m, roster[m.hid]) }))
         .filter(({ match: m, effSim }) => {
           if (effSim < 0.45) return false;
@@ -1413,7 +1385,65 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             reason: traitText ? `similar kit (${traitText})` : 'similar skill kit',
           };
         });
+      if (fromTraits.length > 0) return fromTraits;
     }
+
+    // 6. 3/4 same teammates (different pet)
+    const from3 = rankOverlapBucket(score3AnyPet, 3, '3/4 same teammates');
+    if (from3.length > 0) return from3;
+
+    // 7. 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode,
+    // gently re-ranked by tiered skill similarity and owned build quality.
+    const swaps = swapGraph.get(missingHeroId);
+    if (swaps && swaps.size > 0) {
+      const fromSwaps = [...swaps.entries()]
+        .filter(([candidateId]) => {
+          if (candidateId === missingHeroId || coreOthers.has(candidateId)) return false;
+          if (excludedHeroSet.has(candidateId)) return false;
+          if (!roster[candidateId]) return false;
+          if (uniqueAcross && usedInLineup.has(candidateId)) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
+          const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
+          const scoreA = a[1] * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
+          const scoreB = b[1] * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
+          return scoreB - scoreA;
+        })
+        .slice(0, 2)
+        .map(([heroId]) => {
+          const meta = heroById.get(heroId);
+          return {
+            heroId,
+            heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+            overlapCount: 0,
+            reason: `alt in other ${curModeTag} comps`,
+          };
+        });
+      if (fromSwaps.length > 0) return fromSwaps;
+    }
+
+    // 8. Final fallback: 2/4 core teammate overlap in this mode.
+    const fromDuo = [...scoreByDuoSubHero.entries()]
+      .sort((a, b) => {
+        const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
+        const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
+        const scoreA = a[1].score * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
+        const scoreB = b[1].score * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
+        return scoreB - scoreA;
+      })
+      .slice(0, 2)
+      .map(([heroId, info]) => {
+        const meta = heroById.get(heroId);
+        return {
+          heroId,
+          heroName: meta ? displayHeroName(meta) : `Hero #${heroId}`,
+          overlapCount: info.bestOverlap,
+          reason: '2/4 same teammates',
+        };
+      });
+    if (fromDuo.length > 0) return fromDuo;
 
     return [];
   };
@@ -1450,7 +1480,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       }
 
       const suggestedSubstitutes = (status === 'missing' || status === 'under' || (hero.substituteHeroIds && hero.substituteHeroIds.length > 0))
-        ? inferSubstitutesForMissingHero(cand.heroIds, hero.hid, cand.slotKey, hero.pos, hero.substituteHeroIds)
+        ? inferSubstitutesForMissingHero(cand.heroIds, hero.hid, cand.slotKey, hero.pos, cand.petId, hero.substituteHeroIds)
         : [];
 
       return {
@@ -1527,7 +1557,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
             missingBreakpoints: isMerc ? [] : gap.missingMajorBreakpoints,
             belowMinViable: isMerc ? false : gap.belowMinViable,
             suggestedSubstitutes: (status === 'missing' || status === 'under' || (hero.substituteHeroIds && hero.substituteHeroIds.length > 0))
-              ? inferSubstitutesForMissingHero(alt.heroIds, hero.hid, cand.slotKey, hero.pos, hero.substituteHeroIds)
+              ? inferSubstitutesForMissingHero(alt.heroIds, hero.hid, cand.slotKey, hero.pos, alt.petId, hero.substituteHeroIds)
               : [],
             collectionAssignment: {
               slotKey: `alt:${cand.slotKey}:${heroIdx}`,
