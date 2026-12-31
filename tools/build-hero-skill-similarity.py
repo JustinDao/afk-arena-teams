@@ -22,10 +22,15 @@ from pathlib import Path
 OUT_TS = Path("src/app/features/lineups/recommender/hero-skill-similarity.data.ts")
 
 # Tier definitions: (tier_key, max_si, max_furn, max_eng)
+# Ordered so each consecutive step unlocks one clean breakpoint:
+#   base -> 203 (+SI20/3F) -> 203e30 (+E30) -> 209e30 (+9F) -> 309e30 (+SI30) -> 309e60 (+E60) -> 409e60 (+SI40)
 INVESTMENT_TIERS = (
     ("base",   -1, 0,  0),
     ("t203",   20, 3,  0),
+    ("t20330", 20, 3, 30),
+    ("t20930", 20, 9, 30),
     ("t30930", 30, 9, 30),
+    ("t30960", 30, 9, 60),
     ("t40960", 40, 9, 60),
 )
 
@@ -417,16 +422,14 @@ def main():
             if sim_full < args.min_sim:
                 continue
 
-            # Compute candidate similarity at [base, 203, 309e30, 409e60], enforcing monotonic non-decreasing tiers.
+            # Compute candidate similarity at [base, 203, 203e30, 209e30, 309e30, 309e60, 409e60].
             t_raw = [
-                compute_similarity(p, tiered_profiles[ohid]["base"]),
-                compute_similarity(p, tiered_profiles[ohid]["t203"]),
-                compute_similarity(p, tiered_profiles[ohid]["t30930"]),
-                sim_full,
-            ]
+                compute_similarity(p, tiered_profiles[ohid][tkey])
+                for tkey, *_ in INVESTMENT_TIERS[:-1]
+            ] + [sim_full]
             # Clamp downward from max tier so unlocking SI/Furn/Eng never reduces similarity.
             t_mono = list(t_raw)
-            for i in range(2, -1, -1):
+            for i in range(len(t_mono) - 2, -1, -1):
                 t_mono[i] = min(t_mono[i], t_mono[i + 1])
 
             shared = sorted(
@@ -458,8 +461,8 @@ def main():
         "export interface HeroSkillMatch {",
         "  readonly hid: number;",
         "  readonly sim: number;",
-        "  /** Similarity at candidate investment tiers: [base (no SI/F/E), 203, 309e30, 409e60]. */",
-        "  readonly tiers: readonly [number, number, number, number];",
+        "  /** Similarity at candidate investment tiers: [base, 203, 203e30, 209e30, 309e30, 309e60, 409e60]. */",
+        "  readonly tiers: readonly [number, number, number, number, number, number, number];",
         "  readonly traits: readonly string[];",
         "}",
         "",
@@ -494,8 +497,8 @@ def main():
                     print("  (no high-confidence skill clone >= min-sim)")
                 for e in top[:5]:
                     op = full_profiles[e["hid"]]
-                    t = e["tiers"]
-                    print(f"  -> {op['name']:22s} ({op['class']:7s}) tiers=[{t[0]:.2f}, {t[1]:.2f}, {t[2]:.2f}, {t[3]:.2f}] | {', '.join(e['traits'])}")
+                    t_str = ", ".join(f"{x:.2f}" for x in e["tiers"])
+                    print(f"  -> {op['name']:22s} ({op['class']:7s}) tiers=[{t_str}] | {', '.join(e['traits'])}")
 
 
 if __name__ == "__main__":

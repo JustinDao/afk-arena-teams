@@ -1152,34 +1152,52 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
     );
   };
 
-  /** Interpolate a candidate's kit similarity at the user's actual owned investment tier:
-   *  tiers = [base (no SI/F/E), 203, 309e30, 409e60].
+  /** Compute a candidate's kit similarity at the user's actual owned investment:
+   *  tiers = [base, 203, 203e30, 209e30, 309e30, 309e60, 409e60].
+   *  Because each consecutive tier unlocks one independent breakpoint (+SI20/3F, +E30, +9F, +SI30, +E60, +SI40),
+   *  summing each unlocked marginal delta is exact at all 7 breakpoints AND handles out-of-order builds (e.g. 309e0, 409e30).
    */
   const tieredSkillSim = (match: HeroSkillMatch, entry: RosterEntry | undefined): number => {
     const tiers = match.tiers;
-    if (!tiers || tiers.length < 4) return match.sim;
+    if (!tiers || tiers.length < 7) return match.sim;
     if (!entry) return tiers[0];
     const asc = entry.ascension ?? null;
-    let t = 2.0;
     if (asc === 'epic' || asc === 'epic_plus' || asc === 'legendary' || asc === 'legendary_plus') {
-      t = 0.0;
-    } else if (asc === 'mythic' || asc === 'mythic_plus') {
-      const si = Math.max(0, entry.si ?? 0);
-      t = 0.55 * Math.min(1, si / 20) + 0.35 * Math.min(1, Math.max(0, si - 20) / 10);
-    } else if (asc !== null || entry.si != null || entry.furn != null || entry.eng != null) {
-      const si = Math.max(0, entry.si ?? 0);
-      const furn = Math.max(0, entry.furn ?? 0);
-      const eng = Math.max(0, entry.eng ?? 0);
-      const p01 = 0.5 * Math.min(1, si / 20) + 0.5 * Math.min(1, furn / 3);
-      const p12 = (Math.min(1, Math.max(0, si - 20) / 10) + Math.min(1, Math.max(0, furn - 3) / 6) + Math.min(1, eng / 30)) / 3;
-      const p23 = (Math.min(1, Math.max(0, si - 30) / 10) + Math.min(1, Math.max(0, eng - 30) / 30)) / 2;
-      t = p01 < 1 ? p01 : (p12 < 1 ? 1 + p12 : 2 + p23);
+      return tiers[0];
     }
-    const clamped = Math.max(0, Math.min(3, t));
-    const lo = Math.floor(clamped);
-    const hi = Math.min(3, lo + 1);
-    const frac = clamped - lo;
-    return tiers[lo] + (tiers[hi] - tiers[lo]) * frac;
+    if (asc === 'mythic' || asc === 'mythic_plus') {
+      const si = Math.max(0, entry.si ?? 0);
+      const si20Frac = Math.min(1, si / 20);
+      const si30Frac = Math.min(1, Math.max(0, si - 20) / 10);
+      const si40Frac = Math.min(1, Math.max(0, si - 30) / 10);
+      return (
+        tiers[0]
+        + (tiers[1] - tiers[0]) * 0.5 * si20Frac
+        + (tiers[4] - tiers[3]) * si30Frac
+        + (tiers[6] - tiers[5]) * si40Frac
+      );
+    }
+    if (asc === null && entry.si == null && entry.furn == null && entry.eng == null) {
+      return tiers[4]; // default to 309e30 when build fields are omitted
+    }
+    const si = Math.max(0, entry.si ?? 0);
+    const furn = Math.max(0, entry.furn ?? 0);
+    const eng = Math.max(0, entry.eng ?? 0);
+    const f203 = 0.5 * Math.min(1, si / 20) + 0.5 * Math.min(1, furn / 3);
+    const fE30 = Math.min(1, eng / 30);
+    const f9F = Math.min(1, Math.max(0, furn - 3) / 6);
+    const fSI30 = Math.min(1, Math.max(0, si - 20) / 10);
+    const fE60 = Math.min(1, Math.max(0, eng - 30) / 30);
+    const fSI40 = Math.min(1, Math.max(0, si - 30) / 10);
+    return (
+      tiers[0]
+      + (tiers[1] - tiers[0]) * f203
+      + (tiers[2] - tiers[1]) * fE30
+      + (tiers[3] - tiers[2]) * f9F
+      + (tiers[4] - tiers[3]) * fSI30
+      + (tiers[5] - tiers[4]) * fE60
+      + (tiers[6] - tiers[5]) * fSI40
+    );
   };
 
   const skillSimLookup = (missingHeroId: number, candidateId: number): number => {
