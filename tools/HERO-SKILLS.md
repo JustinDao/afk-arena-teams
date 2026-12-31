@@ -17,6 +17,13 @@ python3 tools/fetch-hero-skills.py --upload-supabase --only-missing
 
 This only queries heroes in `public.heroes` (excluding `Common`/`Rare` fodder) that do **not** yet have a row in `public.hero_skills`, parses their Fandom wikitext, and upserts any newly available pages.
 
+After syncing new heroes, regenerate the skill-similarity dataset used by the lineup recommender:
+
+```bash
+set -a && source .env.local && set +a
+python3 tools/build-hero-skill-similarity.py --benchmark
+```
+
 ### Useful Flags
 - `--only-missing` — Only check heroes missing from `public.hero_skills` (fast, safe to run anytime).
 - `--upload-supabase` — Upsert results into `public.hero_skills` (requires `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).

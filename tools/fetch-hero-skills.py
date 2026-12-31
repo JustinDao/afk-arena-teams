@@ -41,6 +41,7 @@ PAGE_TITLE_OVERRIDES = {
     "prince-of-persia": "Prince of Persia",
     "robin-hood": "Robin Hood",
     "utopia": "Utopia",
+    "highborn-gwyneth": "Gwyneth - Winged Vanquisher",
 }
 
 
@@ -186,9 +187,9 @@ def resolve_hero_page(hero):
 def split_sections(wt):
     """Split wikitext into top-level == Section == blocks."""
     sections = {}
-    matches = list(re.finditer(r"^==\s*([^=]+?)\s*==\s*$", wt, re.M))
+    matches = list(re.finditer(r"^==\s*([^=]+?)\s*==\s*(?:<!--.*?-->\s*)*$", wt, re.M))
     for i, m in enumerate(matches):
-        name = m.group(1).replace("'''", "").replace("''", "").strip().lower()
+        name = m.group(1).replace("'''", "").replace("''", "").replace("\xa0", " ").strip().lower()
         start = m.end()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(wt)
         sections[name] = wt[start:end].strip()
@@ -202,10 +203,12 @@ def parse_skills_table(section_wt):
     # Split on wikitable row separators "|-"
     rows = re.split(r"^\|\-.*$", section_wt, flags=re.M)
     for row in rows:
-        if "!" not in row or "scope=\"col\"" in row:
+        if "scope=\"col\"" in row:
             continue
-        # Extract skill name from !'''Name''' or !Name
+        # Extract skill name from !'''Name''' / !Name or |'''Name'''
         m_name = re.search(r"!\s*(?:'''|\*\*|)?([^|\n!]+?)(?:'''|\*\*|)?\s*$", row, re.M)
+        if not m_name:
+            m_name = re.search(r"^\|\s*'''([^|\n]+?)'''\s*$", row, re.M)
         if not m_name:
             continue
         sname = clean_wikitext(m_name.group(1))
@@ -214,7 +217,7 @@ def parse_skills_table(section_wt):
         # Extract description (everything after the icon cell or longest cell)
         cells = re.split(r"^\|(?!\})", row, flags=re.M)
         cleaned_cells = [clean_wikitext(c) for c in cells if c.strip()]
-        desc_parts = [c for c in cleaned_cells if len(c) > 25]
+        desc_parts = [c for c in cleaned_cells if len(c) > 25 and c != sname]
         desc = "\n".join(desc_parts)
         if desc:
             skills.append({"name": sname, "description": desc})
@@ -226,7 +229,7 @@ def parse_hero_wikitext(wt):
     skills = parse_skills_table(secs.get("skills", ""))
     sp_text = ""
     for k, v in secs.items():
-        if "sp" in k.split() or "awakened" in k:
+        if "sp" in k.split() or "awakened" in k or k == "realm":
             sp_text = clean_wikitext(v)
             break
     # Also check if SP skill is inside == Skills ==
@@ -236,7 +239,7 @@ def parse_hero_wikitext(wt):
                 sp_text = f"{sk['name']}: {sk['description']}"
                 break
 
-    si_text = clean_wikitext(secs.get("signature item", ""))
+    si_text = clean_wikitext(secs.get("signature item", "") or secs.get("signature items", ""))
     furn_text = clean_wikitext(secs.get("furniture set bonuses", "") or secs.get("furniture", ""))
     eng_text = clean_wikitext(secs.get("engraving abilities", "") or secs.get("eternal engravings", ""))
 

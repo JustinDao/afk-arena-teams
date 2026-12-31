@@ -736,4 +736,263 @@ describe('Recommender V2 consensus modeling', () => {
     expect(rec.readyTeamCount).toBe(1);
     expect(rec.teams.some((t) => t.missingHeroIds.length === 0)).toBeTrue();
   });
+
+  it('falls back to skill-profile similarity for missing heroes with no swap history (only suggesting meta-viable owned heroes)', () => {
+    const tsMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'treasure-scramble',
+      name: 'Treasure Scramble',
+      targets: ['Fountain'],
+      variable: { min: 1, max: 7, default: 1 },
+      uniqueAcross: true,
+    };
+    // Hestia (#262) has skill-similar match Theowyn (Awakened) (#258, sim=0.662) in HERO_SKILL_SIMILARITY.
+    const testHeroes: Hero[] = [
+      { id: 262, name: 'Hestia', faction: 'Dimensional', class: 'Support', isAwakened: false },
+      { id: 258, name: 'Theowyn (Awakened)', faction: 'Graveborn', class: 'Support', isAwakened: true },
+      { id: 901, name: 'Ally 1', faction: 'Celestial', class: 'Warrior', isAwakened: false },
+      { id: 902, name: 'Ally 2', faction: 'Celestial', class: 'Tank', isAwakened: false },
+      { id: 903, name: 'Ally 3', faction: 'Celestial', class: 'Mage', isAwakened: false },
+      { id: 904, name: 'Ally 4', faction: 'Celestial', class: 'Ranger', isAwakened: false },
+      { id: 905, name: 'Other 1', faction: 'Lightbearer', class: 'Tank', isAwakened: false },
+      { id: 906, name: 'Other 2', faction: 'Lightbearer', class: 'Mage', isAwakened: false },
+      { id: 907, name: 'Other 3', faction: 'Lightbearer', class: 'Ranger', isAwakened: false },
+      { id: 908, name: 'Other 4', faction: 'Lightbearer', class: 'Warrior', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (key: string, hids: number[]) => ({
+      key,
+      label: key,
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    // Target comp uses Hestia (#262, unowned). Two unrelated TS comps use Theowyn (#258) so she passes mode-viability (>=2 uses).
+    const submissions: Submission[] = [
+      { id: 601, mode: 'treasure-scramble', target: 'Fountain', up: 20, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm('t1', [262, 901, 902, 903, 904])] },
+      { id: 602, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+      { id: 603, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+    ];
+
+    const roster: Record<string, RosterEntry> = {
+      258: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      901: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      902: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      903: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      904: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    const rec = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions,
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+
+    const hestiaSlot = rec.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(hestiaSlot?.suggestedSubstitutes.length).toBeGreaterThan(0);
+    expect(hestiaSlot?.suggestedSubstitutes[0]?.heroId).toBe(258);
+    expect(hestiaSlot?.suggestedSubstitutes[0]?.reason).toContain('similar kit');
+  });
+
+  it('prefers a built Ascended Tier 4 skill-similarity sub over an unbuilt Epic candidate with slightly higher raw similarity', () => {
+    const tsMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'treasure-scramble',
+      name: 'Treasure Scramble',
+      targets: ['Fountain'],
+      variable: { min: 1, max: 7, default: 1 },
+      uniqueAcross: true,
+    };
+    // For Hestia (#262), Solise (#143) has higher raw sim (0.771) than Theowyn (Awakened) (#258, 0.708).
+    const testHeroes: Hero[] = [
+      { id: 262, name: 'Hestia', faction: 'Dimensional', class: 'Support', isAwakened: false },
+      { id: 143, name: 'Solise (Awakened)', faction: 'Wilder', class: 'Support', isAwakened: true },
+      { id: 258, name: 'Theowyn (Awakened)', faction: 'Graveborn', class: 'Support', isAwakened: true },
+      { id: 901, name: 'Ally 1', faction: 'Celestial', class: 'Warrior', isAwakened: false },
+      { id: 902, name: 'Ally 2', faction: 'Celestial', class: 'Tank', isAwakened: false },
+      { id: 903, name: 'Ally 3', faction: 'Celestial', class: 'Mage', isAwakened: false },
+      { id: 904, name: 'Ally 4', faction: 'Celestial', class: 'Ranger', isAwakened: false },
+      { id: 905, name: 'Other 1', faction: 'Lightbearer', class: 'Tank', isAwakened: false },
+      { id: 906, name: 'Other 2', faction: 'Lightbearer', class: 'Mage', isAwakened: false },
+      { id: 907, name: 'Other 3', faction: 'Lightbearer', class: 'Ranger', isAwakened: false },
+      { id: 908, name: 'Other 4', faction: 'Lightbearer', class: 'Warrior', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (key: string, hids: number[]) => ({
+      key,
+      label: key,
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    const submissions: Submission[] = [
+      { id: 701, mode: 'treasure-scramble', target: 'Fountain', up: 20, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm('t1', [262, 901, 902, 903, 904])] },
+      { id: 702, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm('t1', [143, 905, 906, 907, 908])] },
+      { id: 703, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm('t1', [143, 905, 906, 907, 908])] },
+      { id: 704, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'd', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+      { id: 705, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'e', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+    ];
+
+    const roster: Record<string, RosterEntry> = {
+      143: { inv: '', ascension: 'epic', si: null, furn: null, eng: null },
+      258: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      901: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      902: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      903: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      904: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    const rec = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions,
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+
+    const hestiaSlot = rec.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(hestiaSlot?.suggestedSubstitutes[0]?.heroId).toBe(258);
+  });
+
+  it('uses investment-tiered skill similarity so 409e60 vs 309e30 can flip which sub ranks #1', () => {
+    const tsMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'treasure-scramble',
+      name: 'Treasure Scramble',
+      targets: ['Fountain'],
+      variable: { min: 1, max: 7, default: 1 },
+      uniqueAcross: true,
+    };
+    // For Hestia (#262):
+    // - Solise (#143) has tiers [0.58, 0.64, 0.67, 0.74] (big 409e60 jump)
+    // - Theowyn (Awakened) (#258) has tiers [0.72, 0.72, 0.72, 0.73] (stronger at 309e30)
+    const testHeroes: Hero[] = [
+      { id: 262, name: 'Hestia', faction: 'Dimensional', class: 'Support', isAwakened: false },
+      { id: 143, name: 'Solise (Awakened)', faction: 'Wilder', class: 'Support', isAwakened: true },
+      { id: 258, name: 'Theowyn (Awakened)', faction: 'Graveborn', class: 'Support', isAwakened: true },
+      { id: 901, name: 'Ally 1', faction: 'Celestial', class: 'Warrior', isAwakened: false },
+      { id: 902, name: 'Ally 2', faction: 'Celestial', class: 'Tank', isAwakened: false },
+      { id: 903, name: 'Ally 3', faction: 'Celestial', class: 'Mage', isAwakened: false },
+      { id: 904, name: 'Ally 4', faction: 'Celestial', class: 'Ranger', isAwakened: false },
+      { id: 905, name: 'Other 1', faction: 'Lightbearer', class: 'Tank', isAwakened: false },
+      { id: 906, name: 'Other 2', faction: 'Lightbearer', class: 'Mage', isAwakened: false },
+      { id: 907, name: 'Other 3', faction: 'Lightbearer', class: 'Ranger', isAwakened: false },
+      { id: 908, name: 'Other 4', faction: 'Lightbearer', class: 'Warrior', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (key: string, hids: number[]) => ({
+      key,
+      label: key,
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    const submissions: Submission[] = [
+      { id: 801, mode: 'treasure-scramble', target: 'Fountain', up: 20, days: 1, result: {}, notes: '', by: 'a', heroLevel: null, forms: [mkForm('t1', [262, 901, 902, 903, 904])] },
+      { id: 802, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'b', heroLevel: null, forms: [mkForm('t1', [143, 905, 906, 907, 908])] },
+      { id: 803, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'c', heroLevel: null, forms: [mkForm('t1', [143, 905, 906, 907, 908])] },
+      { id: 804, mode: 'treasure-scramble', target: 'Frost', up: 10, days: 2, result: {}, notes: '', by: 'd', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+      { id: 805, mode: 'treasure-scramble', target: 'Forest', up: 10, days: 3, result: {}, notes: '', by: 'e', heroLevel: null, forms: [mkForm('t1', [258, 905, 906, 907, 908])] },
+    ];
+
+    const baseRoster: Record<string, RosterEntry> = {
+      901: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      902: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      903: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      904: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+    };
+
+    // Case A: both owned at 409e60 -> Solise (#143, 0.74) beats Theowyn (#258, 0.73).
+    const rec40960 = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions,
+      roster: {
+        ...baseRoster,
+        143: { inv: '409e60', ascension: 'ascended_1', si: 40, furn: 9, eng: 60 },
+        258: { inv: '409e60', ascension: 'ascended_1', si: 40, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    const slot40960 = rec40960.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(slot40960?.suggestedSubstitutes[0]?.heroId).toBe(143);
+
+    // Case B: both owned at 309e30 -> Theowyn (#258, 0.72) beats Solise (#143, 0.67).
+    const rec30930 = recommendLineupForMode({
+      mode: tsMode,
+      target: 'Fountain',
+      teamCount: 1,
+      strictInvestment: false,
+      allowMerc: false,
+      submissions,
+      roster: {
+        ...baseRoster,
+        143: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+        258: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    const slot30930 = rec30930.teams[0]?.heroes.find((h) => h.pick.hid === 262);
+    expect(slot30930?.suggestedSubstitutes[0]?.heroId).toBe(258);
+  });
 });

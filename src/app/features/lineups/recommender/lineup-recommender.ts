@@ -20,6 +20,7 @@ import {
   estimateFormationCollectionFit,
   normalizeHeroClass,
 } from './collection-matcher';
+import { HERO_SKILL_SIMILARITY, HeroSkillMatch } from './hero-skill-similarity.data';
 import {
   buildCollectionModel,
   buildInvestmentModel,
@@ -1116,6 +1117,78 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
   };
   const curModeTag = shortModeLabel(mode.slug);
 
+  const modeHeroUsage = new Map<number, number>();
+  for (const sub of submissions) {
+    if (sub.mode !== mode.slug) continue;
+    const allForms = [...sub.forms, ...(sub.substituteForms ?? [])];
+    for (const form of allForms) {
+      for (const pick of form.heroes) {
+        modeHeroUsage.set(pick.hid, (modeHeroUsage.get(pick.hid) ?? 0) + 1);
+      }
+    }
+  }
+
+  const estimateOwnedBuildFactor = (entry: RosterEntry | undefined): number => {
+    if (!entry) return 0;
+    const asc = entry.ascension ?? null;
+    if (asc === 'epic' || asc === 'epic_plus' || asc === 'legendary' || asc === 'legendary_plus') {
+      return 0.35;
+    }
+    const si = Math.max(0, entry.si ?? 0);
+    const furn = Math.max(0, entry.furn ?? 0);
+    const eng = Math.max(0, entry.eng ?? 0);
+    if (asc === 'mythic' || asc === 'mythic_plus') {
+      return 0.65 + 0.15 * Math.min(1, si / 30);
+    }
+    if (asc === null && entry.si == null && entry.furn == null && entry.eng == null) {
+      return 0.85;
+    }
+    return (
+      0.80
+      + 0.08 * Math.min(1, si / 30)
+      + 0.02 * Math.min(1, Math.max(0, si - 30) / 10)
+      + 0.06 * Math.min(1, furn / 9)
+      + 0.06 * Math.min(1, eng / 60)
+    );
+  };
+
+  /** Interpolate a candidate's kit similarity at the user's actual owned investment tier:
+   *  tiers = [base (no SI/F/E), 203, 309e30, 409e60].
+   */
+  const tieredSkillSim = (match: HeroSkillMatch, entry: RosterEntry | undefined): number => {
+    const tiers = match.tiers;
+    if (!tiers || tiers.length < 4) return match.sim;
+    if (!entry) return tiers[0];
+    const asc = entry.ascension ?? null;
+    let t = 2.0;
+    if (asc === 'epic' || asc === 'epic_plus' || asc === 'legendary' || asc === 'legendary_plus') {
+      t = 0.0;
+    } else if (asc === 'mythic' || asc === 'mythic_plus') {
+      const si = Math.max(0, entry.si ?? 0);
+      t = 0.55 * Math.min(1, si / 20) + 0.35 * Math.min(1, Math.max(0, si - 20) / 10);
+    } else if (asc !== null || entry.si != null || entry.furn != null || entry.eng != null) {
+      const si = Math.max(0, entry.si ?? 0);
+      const furn = Math.max(0, entry.furn ?? 0);
+      const eng = Math.max(0, entry.eng ?? 0);
+      const p01 = 0.5 * Math.min(1, si / 20) + 0.5 * Math.min(1, furn / 3);
+      const p12 = (Math.min(1, Math.max(0, si - 20) / 10) + Math.min(1, Math.max(0, furn - 3) / 6) + Math.min(1, eng / 30)) / 3;
+      const p23 = (Math.min(1, Math.max(0, si - 30) / 10) + Math.min(1, Math.max(0, eng - 30) / 30)) / 2;
+      t = p01 < 1 ? p01 : (p12 < 1 ? 1 + p12 : 2 + p23);
+    }
+    const clamped = Math.max(0, Math.min(3, t));
+    const lo = Math.floor(clamped);
+    const hi = Math.min(3, lo + 1);
+    const frac = clamped - lo;
+    return tiers[lo] + (tiers[hi] - tiers[lo]) * frac;
+  };
+
+  const skillSimLookup = (missingHeroId: number, candidateId: number): number => {
+    const list = HERO_SKILL_SIMILARITY[missingHeroId];
+    if (!list) return 0;
+    const hit = list.find((m) => m.hid === candidateId);
+    return hit ? tieredSkillSim(hit, roster[candidateId]) : 0;
+  };
+
   const swapGraph = new Map<number, Map<number, number>>();
   for (const fifths of modeCores.values()) {
     if (fifths.size < 2) continue;
@@ -1231,7 +1304,8 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
 
     if (fromCore.length > 0) return fromCore;
 
-    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode.
+    // Tier 2: 1-for-1 hero swaps observed for missingHeroId in other comps of this same mode,
+    // gently re-ranked by tiered skill similarity and owned build quality.
     const swaps = swapGraph.get(missingHeroId);
     if (swaps && swaps.size > 0) {
       const fromSwaps = [...swaps.entries()]
@@ -1242,7 +1316,13 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           if (uniqueAcross && usedInLineup.has(candidateId)) return false;
           return true;
         })
-        .sort((a, b) => b[1] - a[1])
+        .sort((a, b) => {
+          const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
+          const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
+          const scoreA = a[1] * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
+          const scoreB = b[1] * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
+          return scoreB - scoreA;
+        })
         .slice(0, 2)
         .map(([heroId]) => {
           const meta = heroById.get(heroId);
@@ -1256,9 +1336,15 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       if (fromSwaps.length > 0) return fromSwaps;
     }
 
-    // Tier 3: 2/4 core teammate overlap in this mode (no cross-mode or class-only fallback).
-    return [...scoreByDuoSubHero.entries()]
-      .sort((a, b) => b[1].score - a[1].score)
+    // Tier 3: 2/4 core teammate overlap in this mode (re-ranked with tiered skill similarity & owned build).
+    const fromDuo = [...scoreByDuoSubHero.entries()]
+      .sort((a, b) => {
+        const buildA = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[a[0]]);
+        const buildB = 0.75 + 0.25 * estimateOwnedBuildFactor(roster[b[0]]);
+        const scoreA = a[1].score * buildA * (1 + skillSimLookup(missingHeroId, a[0]) * 0.35);
+        const scoreB = b[1].score * buildB * (1 + skillSimLookup(missingHeroId, b[0]) * 0.35);
+        return scoreB - scoreA;
+      })
       .slice(0, 2)
       .map(([heroId, info]) => {
         const meta = heroById.get(heroId);
@@ -1269,6 +1355,49 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           reason: '2/4 same teammates',
         };
       });
+    if (fromDuo.length > 0) return fromDuo;
+
+    // Tier 4: Investment-tiered skill-profile similarity fallback (only owned, unused, meta-viable heroes in this mode).
+    const skillMatches = HERO_SKILL_SIMILARITY[missingHeroId];
+    if (skillMatches && skillMatches.length > 0) {
+      const targetFront = targetPos <= 1;
+
+      return skillMatches
+        .map((m) => ({ match: m, effSim: tieredSkillSim(m, roster[m.hid]) }))
+        .filter(({ match: m, effSim }) => {
+          if (effSim < 0.45) return false;
+          if (m.hid === missingHeroId || coreOthers.has(m.hid)) return false;
+          if (excludedHeroSet.has(m.hid)) return false;
+          if (!roster[m.hid]) return false;
+          if (uniqueAcross && usedInLineup.has(m.hid)) return false;
+          return (modeHeroUsage.get(m.hid) ?? 0) >= 2;
+        })
+        .map(({ match: m, effSim }) => {
+          const uses = modeHeroUsage.get(m.hid) ?? 0;
+          const metaMult = 0.75 + 0.25 * Math.min(1, Math.log1p(uses) / Math.log1p(25));
+          const buildMult = estimateOwnedBuildFactor(roster[m.hid]);
+          const posProf = positionProfiles.get(m.hid);
+          const sameRowRate = posProf && posProf.total >= 2
+            ? (targetFront ? posProf.frontCount : posProf.backCount) / posProf.total
+            : 0.5;
+          const rowMult = 0.88 + 0.16 * sameRowRate;
+          return { match: m, rankScore: effSim * metaMult * buildMult * rowMult };
+        })
+        .sort((a, b) => b.rankScore - a.rankScore)
+        .slice(0, 2)
+        .map(({ match }) => {
+          const meta = heroById.get(match.hid);
+          const traitText = match.traits.slice(0, 2).join(', ');
+          return {
+            heroId: match.hid,
+            heroName: meta ? displayHeroName(meta) : `Hero #${match.hid}`,
+            overlapCount: 0,
+            reason: traitText ? `similar kit (${traitText})` : 'similar skill kit',
+          };
+        });
+    }
+
+    return [];
   };
 
   const teams: RecommendedTeam[] = chosenCandidates.map((cand, teamIdx) => {
