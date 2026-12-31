@@ -496,18 +496,25 @@ function buildCandidatesForComp(
     const missingIndices = heroGaps
       .map((g, idx) => ({ g, idx }))
       .filter(({ g }) => g.status === 'missing');
-    if (missingIndices.length === 1) {
-      const hid = comp.heroes[missingIndices[0].idx].hid;
-      if (!excludedMercSet.has(hid)) {
-        results.push(makeCandidate(hid, 'missing'));
+    if (missingIndices.length >= 1) {
+      for (const { idx } of missingIndices) {
+        const hid = comp.heroes[idx].hid;
+        if (!excludedMercSet.has(hid)) {
+          results.push(makeCandidate(hid, 'missing'));
+        }
       }
-    } else if (missingIndices.length === 0) {
+    } else {
       const worstUnder = heroGaps
-        .map((g, idx) => ({ g, idx }))
-        .filter(({ g, idx }) => g.status === 'under' && !excludedMercSet.has(comp.heroes[idx].hid))
-        .sort((a, b) => b.g.penalty - a.g.penalty)[0];
+        .map((g, idx) => {
+          const hid = comp.heroes[idx].hid;
+          const isSp = comp.spHeroId !== null && hid === comp.spHeroId;
+          const impact = (g.belowMinViable ? (isSp ? 850 : 650) : 0) + g.penalty;
+          return { g, idx, hid, impact };
+        })
+        .filter(({ g, hid }) => g.status === 'under' && !excludedMercSet.has(hid))
+        .sort((a, b) => b.impact - a.impact)[0];
       if (worstUnder) {
-        results.push(makeCandidate(comp.heroes[worstUnder.idx].hid, 'under-invested'));
+        results.push(makeCandidate(worstUnder.hid, 'under-invested'));
       }
     }
   }
@@ -769,6 +776,9 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
   const canUseMerc = maxMercs > 0;
   const excludedHeroSet = new Set<number>(input.excludedHeroIds ?? []);
   const excludedMercSet = new Set<number>([...(input.excludedMercHeroIds ?? []), ...excludedHeroSet]);
+  const unownedExcludedMercSet = new Set<number>(
+    (input.excludedMercHeroIds ?? []).filter((hid) => !roster[hid]),
+  );
   const excludedCompKeySet = new Set<string>(input.excludedCompKeys ?? []);
 
   let chosenCandidates: CompCandidate[] = [];
@@ -972,7 +982,7 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
       const filteredComps = modeledComps.filter((c) => !excludedCompKeySet.has(`${slotDef.key}::${c.compKey}`));
       const compsToUse = filteredComps.length > 0 ? filteredComps : modeledComps;
 
-      const candidates = compsToUse.flatMap((comp) =>
+      const validVariants = compsToUse.flatMap((comp) =>
         expandGuideSubVariants(
           comp,
           roster,
@@ -982,23 +992,29 @@ export function recommendLineupForMode(input: LineupRecommenderInput): LineupRec
           collectionModel,
           collectionCatalog,
           positionProfiles,
-        )
-          .filter((v) => !v.comp.heroes.some((h) => excludedHeroSet.has(h.hid)))
-          .flatMap((v) =>
-            buildCandidatesForComp(
-              mode.slug,
-              v.comp,
-              roster,
-              petRoster,
-              collections,
-              collectionCatalog,
-              heroById,
-              strictInvestment,
-              canUseMerc,
-              excludedMercSet,
-              v.subPenalty,
-            ),
-          ),
+        ).filter((v) => !v.comp.heroes.some((h) => excludedHeroSet.has(h.hid))),
+      );
+      // If the user clicked "Can't merc" on an unowned hero, route around them whenever this slot
+      // has at least one alternative comp without that hero.
+      const withoutUnownedExcludedMerc = unownedExcludedMercSet.size > 0
+        ? validVariants.filter((v) => !v.comp.heroes.some((h) => unownedExcludedMercSet.has(h.hid)))
+        : validVariants;
+      const variantsToUse = withoutUnownedExcludedMerc.length > 0 ? withoutUnownedExcludedMerc : validVariants;
+
+      const candidates = variantsToUse.flatMap((v) =>
+        buildCandidatesForComp(
+          mode.slug,
+          v.comp,
+          roster,
+          petRoster,
+          collections,
+          collectionCatalog,
+          heroById,
+          strictInvestment,
+          canUseMerc,
+          excludedMercSet,
+          v.subPenalty,
+        ),
       );
       return pruneCandidates(candidates, MAX_CANDIDATES_PER_SLOT);
     });

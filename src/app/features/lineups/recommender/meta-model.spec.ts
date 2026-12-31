@@ -1179,5 +1179,117 @@ describe('Recommender V2 consensus modeling', () => {
     expect(options[1].missingHeroCount).toBe(0);
     expect(options[1].teams[0].heroes.some((h) => h.pick.hid === 1)).toBeFalse();
     expect(options[1].teams[0].heroes.some((h) => h.pick.hid === 2)).toBeTrue();
+
+    // Direct "Can't merc" (excludedMercHeroIds) on unowned Severin (#1) also routes around him.
+    const cantMercRec = recommendLineupForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: true,
+      excludedMercHeroIds: [1],
+      submissions,
+      roster,
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    expect(cantMercRec.missingHeroCount).toBe(0);
+    expect(cantMercRec.teams[0].heroes.some((h) => h.pick.hid === 2)).toBeTrue();
+  });
+
+  it('allows mercing 1 hero on a 2-missing-hero comp and prioritizes belowMinViable SP heroes for under-invested mercs', () => {
+    const crMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'cursed-realm',
+      name: 'Cursed Realm',
+      targets: ['Kane'],
+      variable: undefined,
+      mercMax: 1,
+      uniqueAcross: true,
+      formations: [{ key: 'boss', label: 'Boss' }],
+    };
+    const testHeroes: Hero[] = [
+      { id: 1, name: 'Awakened Carry', faction: 'Celestial', class: 'Mage', isAwakened: true },
+      { id: 2, name: 'Support A', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 3, name: 'Support B', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 4, name: 'Support C', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 5, name: 'Support D', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const sub: Submission = {
+      id: 1101,
+      mode: 'cursed-realm',
+      target: 'Kane',
+      up: 20,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'a',
+      heroLevel: null,
+      forms: [{
+        key: 'boss',
+        label: 'Boss',
+        beast: 'Pet 1',
+        petId: 1,
+        petLevel: 18,
+        timeSeconds: null,
+        spHeroId: 1,
+        heroes: [1, 2, 3, 4, 5].map((hid, pos) => ({
+          pos,
+          hid,
+          name: testHeroes[pos].name,
+          inv: { si: 30, furn: 9, eng: 60 },
+          ascension: 'ascended_1' as const,
+          merc: false,
+          collection: null,
+        })),
+      }],
+    };
+
+    // Case A: 2 missing heroes (#1 and #2) -> still mercs 1 of them (missingHeroCount drops from 2 to 1).
+    const recTwoMissing = recommendLineupForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: true,
+      submissions: [sub],
+      roster: {
+        3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        5: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    expect(recTwoMissing.merc).not.toBeNull();
+    expect(recTwoMissing.missingHeroCount).toBe(1);
+
+    // Case B: 0 missing, #1 is L (belowMinViable SP) while #2 is Ascended 0/0/0 -> mercs #1 (belowMinViable SP).
+    const recUnder = recommendLineupForMode({
+      mode: crMode,
+      target: 'Kane',
+      strictInvestment: false,
+      allowMerc: true,
+      submissions: [sub],
+      roster: {
+        1: { inv: '', ascension: 'legendary', si: null, furn: null, eng: null },
+        2: { inv: '000', ascension: 'ascended', si: 0, furn: 0, eng: 0 },
+        3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        5: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+    expect(recUnder.merc?.heroId).toBe(1);
+    expect(recUnder.merc?.reason).toBe('under-invested');
   });
 });
