@@ -1292,4 +1292,91 @@ describe('Recommender V2 consensus modeling', () => {
     expect(recUnder.merc?.heroId).toBe(1);
     expect(recUnder.merc?.reason).toBe('under-invested');
   });
+
+  it('splits an owned hero below minViableInv into a minViableInv Step 1 before luxury E60 even when all guides show 309e60', () => {
+    const crMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'cursed-realm',
+      name: 'Cursed Realm',
+      targets: ['Kane'],
+      variable: undefined,
+      mercMax: 1,
+      uniqueAcross: true,
+      formations: [{ key: 'boss', label: 'Boss' }],
+    };
+    const testHeroes: Hero[] = [
+      { id: 1, name: 'Medusa', faction: 'Dimensional', class: 'Ranger', isAwakened: false },
+      { id: 2, name: 'Ally A', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 3, name: 'Ally B', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 4, name: 'Ally C', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 5, name: 'Ally D', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkSub = (id: number, medusaInv: { si: number; furn: number; eng: number }): Submission => ({
+      id,
+      mode: 'cursed-realm',
+      target: 'Kane',
+      up: 20,
+      days: 1,
+      result: {},
+      notes: '',
+      by: `u${id}`,
+      heroLevel: null,
+      forms: [{
+        key: 'boss',
+        label: 'Boss',
+        beast: 'Pet 1',
+        petId: 1,
+        petLevel: 18,
+        timeSeconds: null,
+        heroes: [1, 2, 3, 4, 5].map((hid, pos) => ({
+          pos,
+          hid,
+          name: testHeroes[pos].name,
+          inv: hid === 1 ? medusaInv : { si: 30, furn: 9, eng: 60 },
+          ascension: 'ascended_1' as const,
+          merc: false,
+          collection: null,
+        })),
+      }],
+    });
+
+    // 7 whale guides at 309e60 + 3 budget guides at 309e30 -> consensus (p60) = 309e60, minViable (p25) = 309e30,
+    // while every formation's comp-modeled reqTarget is 309e60 (0% strict support for 309e30).
+    const submissions: Submission[] = [
+      mkSub(1201, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1202, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1203, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1204, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1205, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1206, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1207, { si: 30, furn: 9, eng: 60 }),
+      mkSub(1208, { si: 30, furn: 9, eng: 30 }),
+      mkSub(1209, { si: 30, furn: 9, eng: 30 }),
+      mkSub(1210, { si: 30, furn: 9, eng: 30 }),
+    ];
+
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['cursed-realm'],
+      modes: [crMode],
+      submissions,
+      roster: {
+        1: { inv: '209e0', ascension: 'ascended_1', si: 20, furn: 9, eng: 0 },
+        2: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        5: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+
+    const medusaSteps = res.overallHeroes.filter((h) => h.heroId === 1);
+    expect(medusaSteps.length).toBeGreaterThanOrEqual(2);
+    expect(medusaSteps[0].targetInv).toEqual({ si: 30, furn: 9, eng: 30 });
+    expect(medusaSteps[1].targetInv).toEqual({ si: 30, furn: 9, eng: 60 });
+  });
 });

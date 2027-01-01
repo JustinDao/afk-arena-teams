@@ -782,11 +782,15 @@ export function computeInvestmentRecommendationsV2(
         };
 
         // Remaining observations still unsatisfied at currentInv
-        const remainingObs: { obs: HeroStepObs; penaltyBefore: number }[] = [];
+        const remainingObs: { obs: HeroStepObs; penaltyBefore: number; belowMinBefore: boolean }[] = [];
         for (const obs of acc.stepObs) {
           const before = evaluateHeroAgainstTarget(acc.heroId, obs.reqTarget, currentRoster);
           if (before.status !== 'ok') {
-            remainingObs.push({ obs, penaltyBefore: Math.max(1, before.penalty) });
+            remainingObs.push({
+              obs,
+              penaltyBefore: Math.max(1, before.penalty),
+              belowMinBefore: before.belowMinViable,
+            });
           }
         }
         if (remainingObs.length === 0) break;
@@ -794,6 +798,13 @@ export function computeInvestmentRecommendationsV2(
         const candidateMap = new Map<string, Investment>();
         const consensusKey = invKey(clampedConsensus);
         candidateMap.set(consensusKey, clampedConsensus);
+        const clampedMinViable = consensusTarget.minViableInv
+          ? clampCandidateInv(consensusTarget.minViableInv, currentInv, consensusTarget.inv)
+          : null;
+        const minViableKey = clampedMinViable ? invKey(clampedMinViable) : null;
+        if (clampedMinViable && minViableKey) {
+          candidateMap.set(minViableKey, clampedMinViable);
+        }
         for (const { obs } of remainingObs) {
           if (!obs.observedInv) continue;
           const cand = clampCandidateInv(obs.observedInv, currentInv, consensusTarget.inv);
@@ -815,19 +826,24 @@ export function computeInvestmentRecommendationsV2(
           };
           let closedWeight = 0;
           let strictSatisfiedWeight = 0;
-          for (const { obs, penaltyBefore } of remainingObs) {
+          for (const { obs, penaltyBefore, belowMinBefore } of remainingObs) {
             const after = evaluateHeroAgainstTarget(acc.heroId, obs.reqTarget, nextRoster);
             if (after.status === 'ok') {
               closedWeight += obs.baseWeight;
               strictSatisfiedWeight += obs.baseWeight;
             } else {
               const frac = Math.max(0, Math.min(1, (penaltyBefore - after.penalty) / penaltyBefore));
-              closedWeight += obs.baseWeight * frac * 0.75;
+              // Crossing from belowMinViable -> viable unlocks most of the hero's real utility.
+              const credit = belowMinBefore && !after.belowMinViable
+                ? Math.max(0.80, frac)
+                : frac * 0.75;
+              closedWeight += obs.baseWeight * credit;
             }
           }
 
           const isConsensus = key === consensusKey;
-          if (!isConsensus && totalRemWeight > 0 && strictSatisfiedWeight < totalRemWeight * STEP_MIN_SUPPORT_SHARE) {
+          const isMinViable = minViableKey !== null && key === minViableKey;
+          if (!isConsensus && !isMinViable && totalRemWeight > 0 && strictSatisfiedWeight < totalRemWeight * STEP_MIN_SUPPORT_SHARE) {
             continue;
           }
           if (closedWeight <= 0) continue;
