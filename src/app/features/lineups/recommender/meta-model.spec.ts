@@ -1379,4 +1379,118 @@ describe('Recommender V2 consensus modeling', () => {
     expect(medusaSteps[0].targetInv).toEqual({ si: 30, furn: 9, eng: 30 });
     expect(medusaSteps[1].targetInv).toEqual({ si: 30, furn: 9, eng: 60 });
   });
+
+  it('decays teammate gaps less when allies are already viable (missing only luxury SI40/E60) vs missing allies', () => {
+    const crMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'cursed-realm',
+      name: 'Cursed Realm',
+      targets: ['Kane'],
+      variable: undefined,
+      mercMax: 1,
+      uniqueAcross: true,
+      formations: [
+        { key: 'sg1', label: 'SG1' },
+        { key: 'sg2', label: 'SG2' },
+      ],
+    };
+    const testHeroes: Hero[] = [
+      { id: 1, name: 'Hero A', faction: 'Mauler', class: 'Warrior', isAwakened: false },
+      { id: 2, name: 'Hero B', faction: 'Mauler', class: 'Warrior', isAwakened: false },
+      { id: 3, name: 'Viable Ally 1', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 4, name: 'Viable Ally 2', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 5, name: 'Missing Ally 1', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 6, name: 'Missing Ally 2', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 7, name: 'Ok Ally 1', faction: 'Wilder', class: 'Support', isAwakened: false },
+      { id: 8, name: 'Ok Ally 2', faction: 'Wilder', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (key: string, label: string, hids: number[]) => ({
+      key,
+      label,
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: (hid === 3 || hid === 4) ? { si: 40, furn: 9, eng: 60 } : { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    // SG1: Hero A (309e30 -> 309e60) with 2 viable allies (#3,#4 at 309e60 missing only luxury SI40).
+    // SG2: Hero B (309e30 -> 309e60) with 2 MISSING allies (#5,#6).
+    const submissions: Submission[] = [
+      {
+        id: 1301,
+        mode: 'cursed-realm',
+        target: 'Kane',
+        up: 20,
+        days: 1,
+        result: {},
+        notes: '',
+        by: 'a',
+        heroLevel: null,
+        forms: [
+          mkForm('sg1', 'SG1', [1, 3, 4, 7, 8]),
+          mkForm('sg2', 'SG2', [2, 5, 6, 7, 8]),
+        ],
+      },
+      // Give #3 and #4 a 309e60 guide sample too so their minViableInv is 309e60 (not belowMinViable at 309e60).
+      {
+        id: 1302,
+        mode: 'cursed-realm',
+        target: 'Kane',
+        up: 20,
+        days: 1,
+        result: {},
+        notes: '',
+        by: 'b',
+        heroLevel: null,
+        forms: [
+          {
+            ...mkForm('sg1', 'SG1', [1, 3, 4, 7, 8]),
+            heroes: [1, 3, 4, 7, 8].map((hid, pos) => ({
+              pos,
+              hid,
+              name: testHeroes.find((h) => h.id === hid)!.name,
+              inv: { si: 30, furn: 9, eng: 60 },
+              ascension: 'ascended_1' as const,
+              merc: false,
+              collection: null,
+            })),
+          },
+          mkForm('sg2', 'SG2', [2, 5, 6, 7, 8]),
+        ],
+      },
+    ];
+
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['cursed-realm'],
+      modes: [crMode],
+      submissions,
+      roster: {
+        1: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+        2: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+        3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        7: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        8: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+
+    const recA = res.overallHeroes.find((h) => h.heroId === 1)!;
+    const recB = res.overallHeroes.find((h) => h.heroId === 2)!;
+    expect(recA.score).toBeGreaterThan(recB.score * 2);
+  });
 });

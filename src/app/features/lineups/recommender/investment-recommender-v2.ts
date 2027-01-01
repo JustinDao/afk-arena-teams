@@ -604,22 +604,36 @@ export function computeInvestmentRecommendationsV2(
     const teamGapCount = heroStates.filter((s) => s.gap.status !== 'ok').length;
     if (teamGapCount === 0) continue;
 
-    const decayFactor = hasRoster
-      ? Math.pow(NEAR_MISS_DECAY, Math.min(teamGapCount, GAP_CAP) - 1)
-      : 1;
+    // Weight each teammate's blocker severity so teams where allies are already viable
+    // (only missing luxury SI40/E60/E80) aren't heavily decayed as if those allies were unowned.
+    const isLuxuryOnlyGap = (g: ReturnType<typeof evaluateHeroAgainstTarget>): boolean =>
+      g.status === 'under'
+      && !g.belowMinViable
+      && g.missingMajorBreakpoints.length > 0
+      && g.missingMajorBreakpoints.every((bp) => bp === 'SI40' || bp === 'E60' || bp === 'E80');
 
-    for (const { pick, target, gap } of heroStates) {
+    const blockerWeights: number[] = heroStates.map(({ gap }): number => {
+      if (gap.status === 'ok') return 0;
+      if (gap.status === 'missing' || gap.belowMinViable) return 1.0;
+      return isLuxuryOnlyGap(gap) ? 0.2 : 0.5;
+    });
+    const totalBlockerWeight = blockerWeights.reduce((sum, w) => sum + w, 0);
+
+    for (let stateIdx = 0; stateIdx < heroStates.length; stateIdx += 1) {
+      const { pick, target, gap } = heroStates[stateIdx];
       if (gap.status === 'ok') continue;
       const heroMeta = heroById.get(pick.hid);
       const category = classifyHeroCategory(heroMeta);
       if (!category) continue;
 
+      const otherBlockers = Math.max(0, totalBlockerWeight - blockerWeights[stateIdx]);
+      const decayFactor = hasRoster
+        ? Math.pow(NEAR_MISS_DECAY, Math.min(otherBlockers, GAP_CAP - 1))
+        : 1;
+
       // Weight upgrade urgency by breakpoint severity (missing hero = 1.0, below min viable = 0.9,
       // core gaps = 0.35-0.85, luxury-only SI40/E60/E80 gaps discounted slightly).
-      const isLuxuryOnly = gap.status === 'under'
-        && !gap.belowMinViable
-        && gap.missingMajorBreakpoints.length > 0
-        && gap.missingMajorBreakpoints.every((bp) => bp === 'SI40' || bp === 'E60' || bp === 'E80');
+      const isLuxuryOnly = isLuxuryOnlyGap(gap);
       const baseSeverity = gap.status === 'missing'
         ? 1.0
         : gap.belowMinViable
