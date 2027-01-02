@@ -1493,4 +1493,87 @@ describe('Recommender V2 consensus modeling', () => {
     const recB = res.overallHeroes.find((h) => h.heroId === 2)!;
     expect(recA.score).toBeGreaterThan(recB.score * 2);
   });
+
+  it('discounts upgrades beyond a hero curated optimal breakpoint (e.g. Medusa 309e30->309e60) below a hero whose optimal is 309e60 (Talimar)', () => {
+    const crMode: ModeConfig = {
+      ...MODES[0],
+      slug: 'cursed-realm',
+      name: 'Cursed Realm',
+      targets: ['Kane'],
+      variable: undefined,
+      mercMax: 1,
+      uniqueAcross: true,
+      formations: [
+        { key: 'sg1', label: 'SG1' },
+        { key: 'sg2', label: 'SG2' },
+      ],
+    };
+    // #252 Medusa (curated optimal 309e30) vs #227 Talimar (curated optimal 309e60)
+    const testHeroes: Hero[] = [
+      { id: 252, name: 'Medusa', faction: 'Dimensional', class: 'Ranger', isAwakened: false },
+      { id: 227, name: 'Talimar', faction: 'Mauler', class: 'Warrior', isAwakened: false },
+      { id: 3, name: 'Ally 1', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 4, name: 'Ally 2', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 5, name: 'Ally 3', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+      { id: 6, name: 'Ally 4', faction: 'Lightbearer', class: 'Support', isAwakened: false },
+    ];
+    const pets: Pet[] = [{ id: 1, name: 'Pet 1', kind: 'standard' }];
+    const mkForm = (key: string, label: string, hids: number[]) => ({
+      key,
+      label,
+      beast: 'Pet 1',
+      petId: 1,
+      petLevel: 18,
+      timeSeconds: null,
+      heroes: hids.map((hid, pos) => ({
+        pos,
+        hid,
+        name: testHeroes.find((h) => h.id === hid)!.name,
+        inv: { si: 30, furn: 9, eng: 60 },
+        ascension: 'ascended_1' as const,
+        merc: false,
+        collection: null,
+      })),
+    });
+
+    // Identical guide usage (100% 309e60) and identical owned build (309e30).
+    const submissions: Submission[] = [{
+      id: 1401,
+      mode: 'cursed-realm',
+      target: 'Kane',
+      up: 20,
+      days: 1,
+      result: {},
+      notes: '',
+      by: 'a',
+      heroLevel: null,
+      forms: [
+        mkForm('sg1', 'SG1', [252, 3, 4, 5, 6]),
+        mkForm('sg2', 'SG2', [227, 3, 4, 5, 6]),
+      ],
+    }];
+
+    const res = computeInvestmentRecommendationsV2({
+      selectedModeSlugs: ['cursed-realm'],
+      modes: [crMode],
+      submissions,
+      roster: {
+        252: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+        227: { inv: '309e30', ascension: 'ascended_1', si: 30, furn: 9, eng: 30 },
+        3: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        4: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        5: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+        6: { inv: '309e60', ascension: 'ascended_1', si: 30, furn: 9, eng: 60 },
+      },
+      petRoster: { 1: { level: 18 } },
+      collections: [],
+      collectionCatalog: COLLECTION_CATALOG,
+      heroes: testHeroes,
+      pets,
+    });
+
+    const talimarRec = res.overallHeroes.find((h) => h.heroId === 227)!;
+    const medusaRec = res.overallHeroes.find((h) => h.heroId === 252)!;
+    expect(talimarRec.score).toBeGreaterThan(medusaRec.score * 1.8);
+  });
 });

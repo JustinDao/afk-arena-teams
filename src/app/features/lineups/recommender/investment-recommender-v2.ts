@@ -21,6 +21,7 @@ import {
   resolveCatalogItem,
   targetLevelFromSnapshot,
 } from './collection-matcher';
+import { HERO_OPTIMAL_BREAKPOINTS } from './hero-breakpoints.data';
 import {
   buildInvestmentModel,
   classifyHeroCategory,
@@ -158,6 +159,8 @@ const BREADTH_BONUS = 0.15;
 const BREADTH_MIN_SHARE = 0.10;
 const COST_EXPONENT = 0.55;
 const LUXURY_ONLY_URGENCY_MULTIPLIER = 0.78;
+/** Multiplier applied to upgrade steps beyond a hero's curated community optimal breakpoint. */
+const ABOVE_OPTIMAL_BREAKPOINT_MULTIPLIER = 0.45;
 const PET_BREAKPOINTS = [6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36] as const;
 const PET_STEP_COST_EXPONENT = 0.80;
 const STEP_MIN_SUPPORT_SHARE = 0.22;
@@ -819,6 +822,19 @@ export function computeInvestmentRecommendationsV2(
         if (clampedMinViable && minViableKey) {
           candidateMap.set(minViableKey, clampedMinViable);
         }
+        const curatedBp = HERO_OPTIMAL_BREAKPOINTS[acc.heroId]?.optimal ?? null;
+        const clampedCurated = curatedBp
+          ? clampCandidateInv(curatedBp, currentInv, consensusTarget.inv)
+          : null;
+        const curatedKey = clampedCurated ? invKey(clampedCurated) : null;
+        if (clampedCurated && curatedKey) {
+          candidateMap.set(curatedKey, clampedCurated);
+        }
+        const meetsInv = (have: Investment | null, req: Investment): boolean =>
+          (have?.si ?? 0) >= (req.si ?? 0)
+          && (have?.furn ?? 0) >= (req.furn ?? 0)
+          && (have?.eng ?? 0) >= (req.eng ?? 0);
+        const alreadyMeetsCurated = curatedBp !== null && meetsInv(currentInv, curatedBp);
         for (const { obs } of remainingObs) {
           if (!obs.observedInv) continue;
           const cand = clampCandidateInv(obs.observedInv, currentInv, consensusTarget.inv);
@@ -838,6 +854,7 @@ export function computeInvestmentRecommendationsV2(
               eng: candInv.eng,
             },
           };
+          const reachesCuratedNow = curatedBp !== null && !alreadyMeetsCurated && meetsInv(candInv, curatedBp);
           let closedWeight = 0;
           let strictSatisfiedWeight = 0;
           for (const { obs, penaltyBefore, belowMinBefore } of remainingObs) {
@@ -847,9 +864,10 @@ export function computeInvestmentRecommendationsV2(
               strictSatisfiedWeight += obs.baseWeight;
             } else {
               const frac = Math.max(0, Math.min(1, (penaltyBefore - after.penalty) / penaltyBefore));
-              // Crossing from belowMinViable -> viable unlocks most of the hero's real utility.
-              const credit = belowMinBefore && !after.belowMinViable
-                ? Math.max(0.80, frac)
+              // Crossing from belowMinViable -> viable (or reaching the curated optimal breakpoint)
+              // unlocks most of the hero's real utility even when whale guides sit higher.
+              const credit = (belowMinBefore && !after.belowMinViable) || reachesCuratedNow
+                ? Math.max(0.82, frac)
                 : frac * 0.75;
               closedWeight += obs.baseWeight * credit;
             }
@@ -857,7 +875,8 @@ export function computeInvestmentRecommendationsV2(
 
           const isConsensus = key === consensusKey;
           const isMinViable = minViableKey !== null && key === minViableKey;
-          if (!isConsensus && !isMinViable && totalRemWeight > 0 && strictSatisfiedWeight < totalRemWeight * STEP_MIN_SUPPORT_SHARE) {
+          const isCurated = curatedKey !== null && key === curatedKey;
+          if (!isConsensus && !isMinViable && !isCurated && totalRemWeight > 0 && strictSatisfiedWeight < totalRemWeight * STEP_MIN_SUPPORT_SHARE) {
             continue;
           }
           if (closedWeight <= 0) continue;
@@ -869,7 +888,8 @@ export function computeInvestmentRecommendationsV2(
             candInv,
             activeSi40Strategy,
           );
-          const stepScore = (closedWeight * breadthMultiplier) / stepCost;
+          const aboveOptimalMult = alreadyMeetsCurated ? ABOVE_OPTIMAL_BREAKPOINT_MULTIPLIER : 1.0;
+          const stepScore = (closedWeight * breadthMultiplier * aboveOptimalMult) / stepCost;
           if (!bestStep || stepScore > bestStep.score + 1e-6) {
             bestStep = { inv: candInv, score: stepScore };
           }
