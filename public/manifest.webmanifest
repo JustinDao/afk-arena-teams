@@ -3,8 +3,8 @@
   "short_name": "AFK Lineups",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#17607d",
-  "theme_color": "#17607d",
+  "background_color": "#121c33",
+  "theme_color": "#121c33",
   "icons": [
     {
       "src": "/icon-192.png",
