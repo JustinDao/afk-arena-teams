@@ -32,6 +32,15 @@ const INVESTMENT_TABS = new Set(['heroes', 'collections', 'pets']);
 const matchInvestmentTab = (_route: unknown, segments: readonly { path: string }[]) =>
   segments.length === 2 && segments[0]?.path === 'investments' && INVESTMENT_TABS.has(segments[1]?.path ?? '');
 
+const TIER_LIST_TABS = new Set(['heroes', 'pets', 'collections']);
+const matchTierListTab = (_route: unknown, segments: readonly { path: string }[]) =>
+  segments.length === 2 && segments[0]?.path === 'tier-list' && TIER_LIST_TABS.has(segments[1]?.path ?? '');
+
+const tierListPage = () =>
+  import('./features/lineups/pages/tier-list/tier-list-page.component').then(
+    (m) => m.TierListPageComponent,
+  );
+
 const investmentRecommendationsV2 = () =>
   import('./features/lineups/pages/recommender-v2/investment-recommendations-v2.component').then(
     (m) => m.InvestmentRecommendationsV2Component,
@@ -103,10 +112,17 @@ export const APP_ROUTES: Routes = [
   },
   {
     path: 'tier-list',
-    loadComponent: () =>
-      import('./features/lineups/pages/tier-list/tier-list-page.component').then(
-        (m) => m.TierListPageComponent,
-      ),
+    pathMatch: 'full',
+    redirectTo: 'tier-list/heroes',
+  },
+  {
+    path: 'tier-list/:tab',
+    canMatch: [matchTierListTab],
+    loadComponent: tierListPage,
+  },
+  {
+    path: 'tier-list/:tab',
+    redirectTo: 'tier-list/heroes',
   },
   {
     path: 'investments',

@@ -27,45 +27,42 @@
 
     <div class="tier-controls">
       <nav class="category-tabs" role="tablist" aria-label="Tier list category">
-        <button
-          type="button"
+        <a
           role="tab"
           class="cat-tab"
+          [routerLink]="['/tier-list', 'heroes']"
           [class.cat-tab--active]="activeTab() === 'heroes'"
           [attr.aria-selected]="activeTab() === 'heroes'"
-          (click)="setTab('heroes')"
         >
           Heroes
           @if (data(); as d) {
             <span class="cat-tab__count">{{ d.heroes.length }}</span>
           }
-        </button>
-        <button
-          type="button"
+        </a>
+        <a
           role="tab"
           class="cat-tab"
+          [routerLink]="['/tier-list', 'pets']"
           [class.cat-tab--active]="activeTab() === 'pets'"
           [attr.aria-selected]="activeTab() === 'pets'"
-          (click)="setTab('pets')"
         >
           Pets
           @if (data(); as d) {
             <span class="cat-tab__count">{{ d.pets.length }}</span>
           }
-        </button>
-        <button
-          type="button"
+        </a>
+        <a
           role="tab"
           class="cat-tab"
+          [routerLink]="['/tier-list', 'collections']"
           [class.cat-tab--active]="activeTab() === 'collections'"
           [attr.aria-selected]="activeTab() === 'collections'"
-          (click)="setTab('collections')"
         >
           Collections
           @if (data(); as d) {
             <span class="cat-tab__count">{{ d.collectionBuilds.length }}</span>
           }
-        </button>
+        </a>
       </nav>
 
       <div class="filter-bar">

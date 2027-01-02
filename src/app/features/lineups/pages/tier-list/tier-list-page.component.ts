@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HeroIconComponent } from '../../../../core/hero-icons/hero-icon.component';
 import { AppSelectComponent, AppSelectOption } from '../../../../shared/components/app-select/app-select.component';
 import { AppTooltipDirective } from '../../../../shared/directives/app-tooltip.directive';
@@ -64,7 +66,7 @@ const CLASS_OPTIONS: readonly AppSelectOption[] = [
 @Component({
   selector: 'app-tier-list-page',
   standalone: true,
-  imports: [AppSelectComponent, AppTooltipDirective, HeroIconComponent, MatButtonModule],
+  imports: [AppSelectComponent, AppTooltipDirective, HeroIconComponent, MatButtonModule, RouterLink],
   templateUrl: './tier-list-page.component.html',
   styleUrl: './tier-list-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +74,10 @@ const CLASS_OPTIONS: readonly AppSelectOption[] = [
 export class TierListPageComponent {
   readonly tierService = inject(MetaTierListService);
   private readonly store = inject(LineupsStore);
+  private readonly route = inject(ActivatedRoute);
+  private readonly paramMap = toSignal(this.route.paramMap, {
+    initialValue: this.route.snapshot.paramMap,
+  });
 
   private readonly captureRef = viewChild<ElementRef<HTMLElement>>('tierListCapture');
 
@@ -79,13 +85,25 @@ export class TierListPageComponent {
   readonly factionOptions = FACTION_OPTIONS;
   readonly classOptions = CLASS_OPTIONS;
 
-  readonly activeTab = signal<TierListTab>('heroes');
+  readonly activeTab = computed((): TierListTab => {
+    const raw = this.paramMap().get('tab');
+    return raw === 'pets' || raw === 'collections' ? raw : 'heroes';
+  });
   readonly selectedMode = signal<TierListModeFilter>('overall');
   readonly searchQuery = signal('');
   readonly selectedFaction = signal<string>('all');
   readonly selectedClass = signal<string>('all');
   readonly collectionView = signal<CollectionViewMode>('board');
   readonly exporting = signal(false);
+
+  constructor() {
+    effect(() => {
+      this.activeTab();
+      this.searchQuery.set('');
+      this.selectedFaction.set('all');
+      this.selectedClass.set('all');
+    });
+  }
 
   readonly data = this.tierService.data;
   readonly loading = this.tierService.loading;
@@ -180,13 +198,6 @@ export class TierListPageComponent {
     const ts = meta.submissionsByMode['treasure-scramble'] ?? 0;
     return `Computed from ${meta.totalMainFormations.toLocaleString()} formations across ${meta.totalSubmissions.toLocaleString()} submissions (CR ${cr} · NC ${nc} · TS ${ts})`;
   });
-
-  setTab(tab: TierListTab): void {
-    this.activeTab.set(tab);
-    this.searchQuery.set('');
-    this.selectedFaction.set('all');
-    this.selectedClass.set('all');
-  }
 
   onSearchInput(event: Event): void {
     const target = event.target as HTMLInputElement | null;
